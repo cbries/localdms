@@ -1,0 +1,13 @@
+@page
+@model ErrorModel
+@{
+    ViewData["Title"] = Model.Heading;
+    if (User.Identity?.IsAuthenticated != true) { Layout = "_AuthLayout"; }
+}
+<div class="py-12 text-center">
+    <div class="text-6xl font-bold text-slate-300 dark:text-slate-700">@Model.Code</div>
+    <h1 class="mt-2 text-xl font-semibold">@Model.Heading</h1>
+    <p class="muted mt-2">@Model.Message</p>
+    <p class="muted mt-4 font-mono text-xs">Anfrage-ID: @Model.RequestId</p>
+    <a href="/" class="btn btn-secondary mt-6"><i class="fa-solid fa-house"></i>Zur Startseite</a>
+</div>

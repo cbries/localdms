@@ -1,0 +1,169 @@
+@page
+@model Dms.Web.Pages.Processing.IndexModel
+@{
+    ViewData["Title"] = "Verarbeitung";
+}
+
+<div class="space-y-5" data-processing
+     data-admin="@(User.IsAdmin() ? "1" : "0")" data-editor="@(User.IsEditor() ? "1" : "0")"
+     data-document-id="@Model.DocumentId" data-job-id="@Model.JobId">
+    <script type="application/json" id="monitor-initial">@Html.Raw(Model.InitialStatusJson)</script>
+
+    <div class="flex flex-wrap items-start gap-3">
+        <div class="min-w-0 flex-1">
+            <h1 class="text-2xl font-semibold">Verarbeitung &amp; Monitoring</h1>
+            <p class="muted mt-1 text-sm">Warteschlange, laufende Verarbeitung, Systemauslastung und Live-Protokoll von Web und Worker.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-gray" data-conn title="Live-Verbindung"><i class="fa-solid fa-circle-notch fa-spin"></i>Verbinde …</span>
+            @if (User.IsEditor())
+            {
+                <button type="button" class="btn btn-secondary" data-retry-failed hidden><i class="fa-solid fa-rotate-right"></i>Fehlgeschlagene wiederholen</button>
+            }
+            @if (User.IsAdmin())
+            {
+                <button type="button" class="btn btn-secondary" data-queue-toggle><i class="fa-solid fa-pause"></i><span>Pausieren</span></button>
+            }
+        </div>
+    </div>
+
+    <div class="alert alert-warning" data-paused-alert hidden><i class="fa-solid fa-circle-pause mt-0.5"></i><div>Die Verarbeitung ist <strong>pausiert</strong>. Neue Dateien werden weiterhin erfasst und eingereiht, aber erst nach dem Fortsetzen verarbeitet.</div></div>
+    <div class="alert alert-error" data-worker-alert hidden><i class="fa-solid fa-plug-circle-xmark mt-0.5"></i><div><strong>Kein Worker aktiv.</strong> Import, OCR und KI-Analyse laufen im Worker-Container. Prüfen Sie mit <code class="kbd">docker compose ps</code> bzw. <code class="kbd">docker compose logs worker</code>, ob er läuft.</div></div>
+    <div class="alert alert-warning" data-ai-alert hidden><i class="fa-solid fa-robot mt-0.5"></i><div data-ai-alert-text></div></div>
+
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">Gesamtfortschritt</div>
+            <div class="kpi mt-1" data-bind="progressPercent">–</div>
+            <div class="progress mt-2" role="progressbar" aria-label="Gesamtfortschritt" aria-valuemin="0" aria-valuemax="100"><span style="width:0%" data-bar="progress"></span></div>
+            <div class="muted mt-1.5 text-xs" data-bind="progressText"></div>
+        </div>
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">Warteschlange</div>
+            <div class="kpi mt-1" data-bind="pending">–</div>
+            <div class="muted mt-1.5 text-xs"><span data-bind="running">0</span> laufend · <span class="text-rose-600 dark:text-rose-400" data-bind="failed">0</span> fehlgeschlagen</div>
+        </div>
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">Durchsatz</div>
+            <div class="kpi mt-1"><span data-bind="perMinute">–</span> <span class="muted text-sm font-normal">Jobs/Min.</span></div>
+            <div class="muted mt-1.5 text-xs"><span data-bind="completedHour">0</span> erledigt · <span data-bind="failedHour">0</span> Fehler (letzte Stunde)</div>
+        </div>
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">Restzeit (geschätzt)</div>
+            <div class="kpi mt-1" data-bind="eta">–</div>
+            <div class="muted mt-1.5 text-xs" data-bind="etaHint">auf Basis der letzten 15 Minuten</div>
+        </div>
+    </div>
+
+    <section class="card" aria-labelledby="pipeline-title">
+        <div class="card-header"><h2 class="card-title" id="pipeline-title">Verarbeitungsschritte</h2><span class="muted text-xs" data-bind="documentsTotal"></span></div>
+        <div class="card-body grid gap-4 md:grid-cols-3" data-pipeline></div>
+        <div class="px-4 pb-4 text-sm"><a class="text-brand-600 hover:underline" asp-page="/Inbox" asp-route-filter="no-text">Offene Dokumente ohne erkannten Text ansehen</a></div>
+    </section>
+
+    <div class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <div class="min-w-0 space-y-5">
+            <section class="card" aria-labelledby="running-title">
+                <div class="card-header"><h2 class="card-title" id="running-title">Laufende Jobs</h2><span class="muted text-xs" data-bind="runningCount"></span></div>
+                <ul class="divide-y divide-slate-100 dark:divide-slate-800" data-running></ul>
+            </section>
+            <section class="card overflow-hidden" aria-labelledby="lanes-title">
+                <div class="card-header"><h2 class="card-title" id="lanes-title">Verarbeitungsspuren</h2><span class="muted text-xs">unabhängige Warteschlangen je Ressource</span></div>
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead><tr><th>Spur</th><th class="text-right">Wartend</th><th class="text-right">Laufend</th><th class="text-right">Fehlgeschlagen</th><th class="text-right">pro Min.</th><th class="text-right">Ø Dauer</th><th class="text-right">Restzeit</th>@if (User.IsAdmin()) { <th><span class="sr-only">Aktionen</span></th> }</tr></thead>
+                        <tbody data-lanes></tbody>
+                    </table>
+                </div>
+            </section>
+            <section class="card overflow-hidden" aria-labelledby="jobs-title" data-jobs-section>
+                <div class="card-header flex-col items-stretch lg:flex-row lg:items-center">
+                    <h2 class="card-title" id="jobs-title">Jobs</h2>
+                    <div class="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                        <div class="tabs w-full min-w-0 border-0 lg:w-auto lg:max-w-full" role="tablist" aria-label="Status">
+                            <button type="button" class="tab active" data-job-status="" aria-selected="true">Alle</button>
+                            @foreach (var status in new[] { JobStatus.Running, JobStatus.Pending, JobStatus.Succeeded, JobStatus.Failed, JobStatus.Cancelled })
+                            {
+                                <button type="button" class="tab" data-job-status="@status" aria-selected="false">@Dms.Core.Jobs.JobRules.DisplayName(status)</button>
+                            }
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <label class="sr-only" for="job-lane">Spur</label>
+                            <select id="job-lane" class="select w-auto py-1 text-sm" data-job-lane>
+                                <option value="">Alle Spuren</option>
+                                <option value="Io">Import &amp; Dateien</option>
+                                <option value="Ocr">Text &amp; OCR</option>
+                                <option value="Ai">KI &amp; Embeddings</option>
+                            </select>
+                            <button type="button" class="btn-icon" data-jobs-refresh title="Aktualisieren" aria-label="Jobs aktualisieren"><i class="fa-solid fa-arrows-rotate"></i></button>
+                        </div>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead><tr><th class="w-16">#</th><th>Job</th><th>Status</th><th class="hidden md:table-cell">Erstellt</th><th class="hidden text-right md:table-cell">Dauer</th><th class="text-right">Versuche</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
+                        <tbody data-jobs><tr><td colspan="7" class="muted p-6 text-center">Lade …</td></tr></tbody>
+                    </table>
+                </div>
+                <div class="flex items-center justify-between gap-2 border-t border-slate-100 px-4 py-2 text-sm dark:border-slate-800" data-jobs-pager></div>
+            </section>
+
+            <section class="card" id="logs" aria-labelledby="logs-title" hidden="@(!User.IsEditor())">
+                <div class="card-header flex-wrap">
+                    <h2 class="card-title" id="logs-title"><i class="fa-solid fa-terminal mr-1.5"></i>Live-Protokoll</h2>
+                    <span class="muted text-xs" data-log-count></span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 dark:border-slate-800">
+                    <label class="sr-only" for="log-level">Stufe</label>
+                    <select id="log-level" class="select w-auto max-w-full py-1 text-sm" data-log-level>
+                        <option value="">Alle Stufen</option>
+                        <option value="information" selected>Info und höher</option>
+                        <option value="warning">Warnungen und Fehler</option>
+                        <option value="error">Nur Fehler</option>
+                    </select>
+                    <label class="sr-only" for="log-source">Quelle</label>
+                    <select id="log-source" class="select w-auto max-w-full py-1 text-sm" data-log-source>
+                        <option value="">Alle Quellen</option>
+                        <option value="web">Web</option>
+                        <option value="worker">Worker</option>
+                        <option value="tool">Werkzeuge (OCR, Konverter)</option>
+                    </select>
+                    <label class="sr-only" for="log-search">Suchen</label>
+                    <input id="log-search" type="search" class="input w-48 max-w-full py-1 text-sm" placeholder="Im Protokoll suchen" data-log-search />
+                    @if (Model.DocumentId is not null)
+                    {
+                        <span class="badge badge-blue max-w-72" data-log-doc="@Model.DocumentId">
+                            <i class="fa-solid fa-file"></i><span class="truncate">@Model.DocumentTitle</span>
+                            <a href="/Processing#logs" class="ml-1" title="Filter entfernen" aria-label="Dokumentfilter entfernen"><i class="fa-solid fa-xmark"></i></a>
+                        </span>
+                    }
+                    <div class="ml-auto flex flex-wrap items-center gap-1">
+                        <button type="button" class="btn btn-ghost btn-sm" data-log-autoscroll aria-pressed="true" title="Automatisches Scrollen (Leertaste im Protokoll)"><i class="fa-solid fa-angles-down"></i><span>Auto-Scroll</span></button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-log-older title="Ältere Einträge nachladen"><i class="fa-solid fa-clock-rotate-left"></i>Ältere</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-log-copy title="Sichtbare Zeilen kopieren"><i class="fa-solid fa-copy"></i>Kopieren</button>
+                        <a class="btn btn-ghost btn-sm" href="/api/monitor/logs/download" data-log-download title="Protokoll herunterladen (gefiltert, max. 50.000 Zeilen)"><i class="fa-solid fa-download"></i>Download</a>
+                        <button type="button" class="btn btn-ghost btn-sm" data-log-clear title="Anzeige leeren"><i class="fa-solid fa-eraser"></i>Leeren</button>
+                    </div>
+                </div>
+                <div class="relative p-3">
+                    <div class="terminal" data-terminal tabindex="0" role="log" aria-live="off" aria-label="Protokollausgabe"></div>
+                    <button type="button" class="btn btn-primary btn-sm absolute right-6 bottom-6 shadow-lg" data-log-new hidden><i class="fa-solid fa-arrow-down"></i><span>Neue Zeilen</span></button>
+                </div>
+            </section>
+        </div>
+        <div class="min-w-0 space-y-5">
+            <section class="card" aria-labelledby="system-title">
+                <div class="card-header"><h2 class="card-title" id="system-title">System</h2><span class="muted text-xs" data-bind="workerSummary"></span></div>
+                <div class="card-body space-y-4 text-sm" data-system></div>
+            </section>
+            <section class="card" aria-labelledby="ai-title">
+                <div class="card-header"><h2 class="card-title" id="ai-title">KI (Ollama)</h2><span data-bind-badge="ollama"></span></div>
+                <div class="card-body space-y-3 text-sm" data-ai></div>
+            </section>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/processing.js" asp-append-version="true"></script>
+}

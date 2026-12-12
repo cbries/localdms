@@ -1,0 +1,348 @@
+@page
+@model Dms.Web.Pages.Settings.SourcesModel
+@using Dms.Infrastructure.Processing
+@{
+    ViewData["Title"] = "Quellen";
+    ViewData["SettingsTab"] = "sources";
+    var input = Model.Input;
+    var editingSystem = Model.Editing?.IsSystem == true;
+
+    static string KindIcon(SourceKind kind) => kind switch
+    {
+        SourceKind.Inbox => "fa-inbox",
+        SourceKind.Managed => "fa-cloud-arrow-up",
+        _ => "fa-folder-tree",
+    };
+
+    static string Interval(int minutes) => minutes switch
+    {
+        0 => "kein zeitgesteuerter Scan",
+        < 60 => $"alle {minutes} min",
+        _ when minutes % 1440 == 0 => minutes == 1440 ? "täglich" : $"alle {minutes / 1440} Tage",
+        _ when minutes % 60 == 0 => minutes == 60 ? "stündlich" : $"alle {minutes / 60} h",
+        _ => $"alle {minutes} min",
+    };
+}
+
+<div class="space-y-5">
+    <partial name="_SettingsNav" />
+
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="max-w-3xl text-sm">
+            <p>Quellen sind Ordner, deren Dateien das DMS indexiert. <strong>Archiv-Quellen</strong> werden nur gelesen – Ihre Dateien bleiben unverändert an ihrem Ort.
+                <strong>Eingangsordner</strong> sind für neue Dokumente gedacht (z. B. Scanner-Ablage).</p>
+            <p class="muted mt-1">Freigegebene Verzeichnisse:
+                @foreach (var root in Model.AllowedRoots) { <code class="mr-1">@root</code> }
+                – weitere Ordner bindet der Betreiber als zusätzliches Docker-Volume unterhalb eines freigegebenen Verzeichnisses ein, z. B. unter <code>/sources/nas2</code> (siehe Dokumentation „Docker-Betrieb“).</p>
+        </div>
+        @if (!Model.ShowEditor)
+        {
+            <a href="?create=true#editor" class="btn btn-primary"><i class="fa-solid fa-folder-plus"></i>Quelle hinzufügen</a>
+        }
+    </div>
+
+    @if (Model.ShowEditor)
+    {
+        <section class="card scroll-mt-20" id="editor" aria-labelledby="editor-title" data-source-editor>
+            <div class="card-header">
+                <h2 class="card-title" id="editor-title">@(input.Id is null ? "Neue Quelle" : $"Quelle „{Model.Editing?.Name}“ bearbeiten")</h2>
+                <a href="/Settings/Sources" class="btn btn-ghost btn-sm" aria-label="Schließen"><i class="fa-solid fa-xmark"></i></a>
+            </div>
+            <form method="post" asp-page-handler="Save" class="card-body space-y-4" novalidate>
+                <input type="hidden" name="Input.Id" value="@input.Id" />
+                @if (!ViewData.ModelState.IsValid)
+                {
+                    <div class="alert alert-error" role="alert">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                        <ul class="space-y-0.5">
+                            @foreach (var message in ViewData.ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).Distinct())
+                            {
+                                <li>@message</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                <div class="grid gap-4 md:grid-cols-2">
+                    <div>
+                        <label class="label" for="src-name">Name</label>
+                        <input class="input" id="src-name" name="Input.Name" value="@input.Name" required maxlength="200" placeholder="z. B. Archiv 2010–2024" autofocus="@(input.Id is null)" />
+                    </div>
+                    <fieldset>
+                        <legend class="label">Art</legend>
+                        @if (editingSystem)
+                        {
+                            <input type="hidden" name="Input.Kind" value="@input.Kind" />
+                            <p class="text-sm">@Ui.SourceKind(input.Kind) <span class="badge badge-gray ml-1">System</span></p>
+                        }
+                        else
+                        {
+                            <div class="grid grid-cols-2 gap-2">
+                                <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 dark:border-slate-700 dark:has-[:checked]:bg-brand-950/40">
+                                    <input type="radio" class="mt-0.5" name="Input.Kind" value="Reference" checked="@(input.Kind == SourceKind.Reference)" data-kind-radio />
+                                    <span><strong>Archiv</strong><br /><span class="muted text-xs">Nur lesen, Dateien bleiben am Ort</span></span>
+                                </label>
+                                <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 dark:border-slate-700 dark:has-[:checked]:bg-brand-950/40">
+                                    <input type="radio" class="mt-0.5" name="Input.Kind" value="Inbox" checked="@(input.Kind == SourceKind.Inbox)" data-kind-radio />
+                                    <span><strong>Eingang</strong><br /><span class="muted text-xs">Neue Dokumente, z. B. vom Scanner</span></span>
+                                </label>
+                            </div>
+                        }
+                    </fieldset>
+                </div>
+
+                <div>
+                    <label class="label" for="src-path">Ordner</label>
+                    @if (editingSystem)
+                    {
+                        <input type="hidden" name="Input.RootPath" value="@input.RootPath" />
+                        <p class="font-mono text-sm">@input.RootPath</p>
+                        <p class="hint">Der System-Eingangsordner liegt im Datenverzeichnis (in Docker <code>/data/inbox</code>, auf dem Host <code>DMS_DATA_DIR/inbox</code>). Ändern lässt sich der Pfad nur über die Konfiguration (<code>Storage:InboxPath</code>).</p>
+                    }
+                    else
+                    {
+                        <div class="flex gap-2">
+                            <input class="input flex-1 font-mono" id="src-path" name="Input.RootPath" value="@input.RootPath" required spellcheck="false" autocomplete="off"
+                                   placeholder="@(Model.AllowedRoots.FirstOrDefault() ?? "/data/sources")/…" data-folder-input />
+                            <button type="button" class="btn btn-secondary" data-folder-browse><i class="fa-solid fa-folder-open"></i>Durchsuchen …</button>
+                        </div>
+                        <p class="hint" data-folder-info>Nur Ordner innerhalb der freigegebenen Verzeichnisse. Quellen dürfen sich nicht überschneiden.</p>
+                    }
+                </div>
+
+                <div class="grid gap-x-6 gap-y-1 md:grid-cols-2">
+                    <label class="flex items-start gap-2 py-1.5 text-sm">
+                        <input type="checkbox" class="checkbox mt-0.5" name="Input.Enabled" value="true" checked="@input.Enabled" /><input type="hidden" name="Input.Enabled" value="false" />
+                        <span><strong>Aktiv</strong><br /><span class="muted text-xs">Deaktivierte Quellen werden nicht gescannt; ihre Dokumente bleiben erhalten.</span></span>
+                    </label>
+                    <label class="flex items-start gap-2 py-1.5 text-sm">
+                        <input type="checkbox" class="checkbox mt-0.5" name="Input.Recursive" value="true" checked="@input.Recursive" /><input type="hidden" name="Input.Recursive" value="false" />
+                        <span><strong>Unterordner einbeziehen</strong></span>
+                    </label>
+                    <label class="flex items-start gap-2 py-1.5 text-sm">
+                        <input type="checkbox" class="checkbox mt-0.5" name="Input.WatchChanges" value="true" checked="@input.WatchChanges" /><input type="hidden" name="Input.WatchChanges" value="false" />
+                        <span><strong>Live überwachen</strong><br /><span class="muted text-xs">Neue Dateien werden sofort erkannt. Auf Netzlaufwerken (SMB/NFS) zusätzlich ein Scan-Intervall nutzen.</span></span>
+                    </label>
+                    <div class="py-1.5">
+                        <label class="label" for="src-interval">Regelmäßiger Scan</label>
+                        <div class="flex items-center gap-2">
+                            <input type="number" class="input max-w-28" id="src-interval" name="Input.ScanIntervalMinutes" value="@input.ScanIntervalMinutes" min="0" max="10080" />
+                            <span class="muted text-sm">Minuten (0 = aus)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50" data-kind-only="Reference" hidden="@(input.Kind != SourceKind.Reference)">
+                    <label class="flex items-start gap-2 text-sm">
+                        <input type="checkbox" class="checkbox mt-0.5" name="Input.KeepManagedCopy" value="true" checked="@input.KeepManagedCopy" /><input type="hidden" name="Input.KeepManagedCopy" value="false" />
+                        <span><strong>Sicherheitskopie im DMS ablegen</strong><br /><span class="muted text-xs">Jede Datei wird zusätzlich im DMS-Speicher abgelegt. Dokumente bleiben so auch dann verfügbar, wenn der Ordner später nicht mehr erreichbar ist – benötigt entsprechend Speicherplatz.</span></span>
+                    </label>
+                </div>
+                <div class="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50" data-kind-only="Inbox" hidden="@(input.Kind != SourceKind.Inbox)">
+                    <p class="label">Nach dem Import</p>
+                    <label class="flex items-start gap-2 py-1 text-sm">
+                        <input type="radio" class="mt-0.5" name="Input.AfterImport" value="Keep" checked="@(input.AfterImport == InboxAfterImport.Keep)" />
+                        <span><strong>Datei liegen lassen</strong> <span class="muted text-xs">– das DMS legt eine eigene Kopie an</span></span>
+                    </label>
+                    <label class="flex items-start gap-2 py-1 text-sm">
+                        <input type="radio" class="mt-0.5" name="Input.AfterImport" value="MoveToProcessed" checked="@(input.AfterImport == InboxAfterImport.MoveToProcessed)" />
+                        <span><strong>In den Ordner „processed“ verschieben</strong> <span class="muted text-xs">– der Eingang bleibt übersichtlich; die Datei bleibt erhalten</span></span>
+                    </label>
+                </div>
+
+                <details class="rounded-lg border border-slate-200 p-3 dark:border-slate-700" open="@(!string.IsNullOrEmpty(input.IncludePatterns) || !string.IsNullOrEmpty(input.ExcludePatterns))">
+                    <summary class="cursor-pointer text-sm font-medium">Dateimuster (optional)</summary>
+                    <div class="mt-3 grid gap-4 md:grid-cols-2">
+                        <div>
+                            <label class="label" for="src-include">Nur diese Dateien</label>
+                            <textarea class="textarea font-mono text-xs" id="src-include" name="Input.IncludePatterns" rows="3" maxlength="2000" placeholder="*.pdf&#10;Rechnungen/**">@input.IncludePatterns</textarea>
+                        </div>
+                        <div>
+                            <label class="label" for="src-exclude">Ausschließen</label>
+                            <textarea class="textarea font-mono text-xs" id="src-exclude" name="Input.ExcludePatterns" rows="3" maxlength="2000" placeholder="**/Entwürfe/**&#10;*.tmp">@input.ExcludePatterns</textarea>
+                        </div>
+                    </div>
+                    <p class="hint mt-2">Ein Muster pro Zeile, alternativ durch „;“ oder „,“ getrennt (ein Komma im Ordnernamen daher durch <code>*</code> ersetzen). <code>*</code> = beliebige Zeichen, <code>**</code> = beliebige Unterordner. Muster ohne „/“ gelten in allen Unterordnern. Versteckte Ordner, <code>@@eaDir</code>, <code>#recycle</code> u. ä. werden immer ignoriert.</p>
+                </details>
+
+                <div class="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <a href="/Settings/Sources" class="btn btn-ghost">Abbrechen</a>
+                    <button type="submit" class="btn btn-primary" data-busy-label="Prüfe …"><i class="fa-solid fa-floppy-disk"></i>@(input.Id is null ? "Quelle anlegen und scannen" : "Speichern")</button>
+                </div>
+            </form>
+        </section>
+
+        <dialog class="w-[min(40rem,calc(100vw-2rem))] rounded-xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 dark:bg-slate-900 dark:text-slate-100" data-folder-dialog aria-labelledby="folder-title">
+            <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+                <h2 class="font-semibold" id="folder-title">Ordner auswählen</h2>
+                <button type="button" class="btn btn-ghost btn-sm" data-folder-close aria-label="Schließen"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="space-y-2 px-4 py-3">
+                <div class="flex items-center gap-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-folder-up title="Übergeordneter Ordner"><i class="fa-solid fa-arrow-up"></i></button>
+                    <code class="min-w-0 flex-1 truncate text-sm" data-folder-path>–</code>
+                </div>
+                <ul class="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700" data-folder-list role="listbox" aria-label="Unterordner"></ul>
+                <p class="muted text-xs" data-folder-stats></p>
+            </div>
+            <div class="flex justify-end gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-800">
+                <button type="button" class="btn btn-ghost" data-folder-close>Abbrechen</button>
+                <button type="button" class="btn btn-primary" data-folder-select disabled><i class="fa-solid fa-check"></i>Diesen Ordner verwenden</button>
+            </div>
+        </dialog>
+    }
+
+    @if (Model.Removing is { } removing)
+    {
+        <section class="card border-red-300 dark:border-red-900" aria-labelledby="remove-title">
+            <div class="card-header"><h2 class="card-title text-red-700 dark:text-red-300" id="remove-title"><i class="fa-solid fa-trash-can mr-1.5"></i>Quelle „@removing.Name“ entfernen?</h2></div>
+            <div class="card-body space-y-3 text-sm">
+                <ul class="list-disc space-y-1 pl-5">
+                    <li>Die Dateien in <code>@removing.RootPath</code> werden <strong>nicht</strong> gelöscht oder verändert.</li>
+                    @if (Model.RemoveCounts.Exclusive > 0)
+                    {
+                        <li><strong>@Ui.Number(Model.RemoveCounts.Exclusive) Dokument(e)</strong> liegen nur in dieser Quelle und wandern in den Papierkorb. Dort können sie wiederhergestellt werden; legen Sie die Quelle später erneut an, werden die Dateien automatisch wieder zugeordnet.</li>
+                    }
+                    @if (Model.RemoveCounts.Shared > 0)
+                    {
+                        <li>@Ui.Number(Model.RemoveCounts.Shared) Dokument(e) sind auch an anderer Stelle gespeichert und bleiben unverändert erhalten.</li>
+                    }
+                    @if (Model.RemoveCounts.Exclusive == 0 && Model.RemoveCounts.Shared == 0)
+                    {
+                        <li>Der Quelle sind keine Dokumente zugeordnet.</li>
+                    }
+                </ul>
+                <p class="muted">Tipp: Soll die Quelle nur vorübergehend nicht gescannt werden, genügt „Deaktivieren“ – Dokumente bleiben dann durchsuchbar.</p>
+                <div class="flex flex-wrap justify-end gap-2">
+                    <a href="/Settings/Sources" class="btn btn-ghost">Abbrechen</a>
+                    <form method="post" asp-page-handler="Toggle" asp-route-id="@removing.Id" class="contents" hidden="@(!removing.Enabled)">
+                        <button type="submit" class="btn btn-secondary"><i class="fa-solid fa-pause"></i>Stattdessen deaktivieren</button>
+                    </form>
+                    <form method="post" asp-page-handler="Remove" asp-route-id="@removing.Id" class="contents">
+                        <button type="submit" class="btn btn-danger" data-busy-label="Entferne …"><i class="fa-solid fa-trash-can"></i>Quelle entfernen</button>
+                    </form>
+                </div>
+            </div>
+        </section>
+    }
+
+    <div class="space-y-3" data-live-sources>
+        @foreach (var row in Model.Sources)
+        {
+            var s = row.Source;
+            var status = Ui.SourceStatus(s.Status);
+            var r = row.Report;
+            <article class="card @(s.Enabled ? null : "opacity-75")" aria-labelledby="src-@s.Id">
+                <div class="card-body space-y-3">
+                    <div class="flex flex-wrap items-start gap-3">
+                        <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-950/50 dark:text-brand-300"><i class="fa-solid @KindIcon(s.Kind) text-lg"></i></span>
+                        <div class="min-w-0 flex-1">
+                            <h2 class="flex flex-wrap items-center gap-2 font-semibold" id="src-@s.Id">
+                                @s.Name
+                                <span class="badge badge-gray">@Ui.SourceKind(s.Kind)</span>
+                                @if (s.Kind != SourceKind.Managed)
+                                {
+                                    if (!s.Enabled) { <span class="badge badge-gray"><i class="fa-solid fa-pause"></i>deaktiviert</span> }
+                                    else { <span class="badge @status.Css"><i class="fa-solid @status.Icon"></i>@status.Label</span> }
+                                }
+                                @if (row.ScanRunning) { <a href="/Processing" class="badge badge-blue"><i class="fa-solid fa-spinner fa-spin"></i>Scan läuft</a> }
+                                else if (row.ScanQueued) { <a href="/Processing" class="badge badge-gray"><i class="fa-solid fa-clock"></i>Scan geplant</a> }
+                                @if (s.IsSystem) { <span class="badge badge-purple" title="Vom System angelegt – kann nicht entfernt werden"><i class="fa-solid fa-lock"></i>System</span> }
+                            </h2>
+                            <p class="mt-0.5 flex items-center gap-1 font-mono text-xs text-slate-600 dark:text-slate-400">
+                                <span class="truncate" title="@s.RootPath">@s.RootPath</span>
+                                <button type="button" class="btn-icon size-6 text-xs" data-copy="@s.RootPath" title="Pfad kopieren" aria-label="Pfad kopieren"><i class="fa-regular fa-copy"></i></button>
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            @if (s.Kind != SourceKind.Managed)
+                            {
+                                if (s.Enabled)
+                                {
+                                    <form method="post" asp-page-handler="Scan" asp-route-id="@s.Id">
+                                        <button type="submit" class="btn btn-secondary btn-sm" data-busy-label="Starte …" disabled="@(row.ScanRunning || row.ScanQueued)"><i class="fa-solid fa-arrows-rotate"></i>Jetzt scannen</button>
+                                    </form>
+                                }
+                                <a href="?edit=@s.Id#editor" class="btn btn-ghost btn-sm"><i class="fa-solid fa-pen"></i>Bearbeiten</a>
+                                <form method="post" asp-page-handler="Toggle" asp-route-id="@s.Id">
+                                    <button type="submit" class="btn btn-ghost btn-sm">@if (s.Enabled) { <i class="fa-solid fa-pause"></i><span>Deaktivieren</span> } else { <i class="fa-solid fa-play"></i><span>Aktivieren</span> }</button>
+                                </form>
+                                if (!s.IsSystem)
+                                {
+                                    <a href="?remove=@s.Id" class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" aria-label="Quelle @s.Name entfernen"><i class="fa-solid fa-trash-can"></i></a>
+                                }
+                            }
+                        </div>
+                    </div>
+
+                    <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+                        <div><dt class="muted text-xs">Dokumente</dt><dd class="font-medium"><a class="hover:underline" href="/Documents?source=@s.Id">@Ui.Number(row.Documents)</a>@if (row.MissingFiles > 0) { <span class="badge badge-yellow ml-1" title="Dateien wurden beim letzten vollständigen Scan nicht mehr gefunden">@Ui.Number(row.MissingFiles) fehlen</span> }</dd></div>
+                        @if (s.Kind == SourceKind.Managed)
+                        {
+                            <div class="col-span-3"><dt class="muted text-xs">Hinweis</dt><dd>Hochgeladene Dokumente werden hier sicher im DMS-Speicher abgelegt.</dd></div>
+                        }
+                        else
+                        {
+                            <div><dt class="muted text-xs">Letzter Scan</dt><dd title="@Ui.DateTime(s.LastScanCompletedAt ?? s.LastScanStartedAt)">@(s.LastScanCompletedAt is null && s.LastScanStartedAt is null ? "noch nie" : Ui.Relative(s.LastScanCompletedAt ?? s.LastScanStartedAt))</dd></div>
+                            <div><dt class="muted text-xs">Ergebnis</dt><dd>@if (r is null) { <span class="muted">–</span> } else { <span>@Ui.Number(r.Files) Dateien · @Ui.Number(r.New + r.Changed) neu</span> }</dd></div>
+                            <div><dt class="muted text-xs">Aktualisierung</dt><dd>@(s.WatchChanges ? "live" : "ohne Überwachung")@(s.ScanIntervalMinutes > 0 ? " · " + Interval(s.ScanIntervalMinutes) : null)@(s.Recursive ? null : " · ohne Unterordner")</dd></div>
+                        }
+                    </dl>
+
+                    @if (!string.IsNullOrEmpty(s.StatusMessage) && s.Enabled)
+                    {
+                        <p class="alert @(s.Status is SourceStatus.Error or SourceStatus.Offline ? "alert-error" : "alert-warning") text-sm"><i class="fa-solid fa-circle-info"></i><span>@s.StatusMessage</span></p>
+                    }
+
+                    @if (r is not null && (r.Unsupported > 0 || r.Errors > 0 || r.TooLarge > 0 || r.Empty > 0 || r.Excluded > 0 || r.Missing > 0 || r.Reappeared > 0))
+                    {
+                        <details class="rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/50">
+                            <summary class="cursor-pointer">
+                                Scan-Bericht:
+                                @if (r.Unsupported > 0) { <span class="badge badge-gray ml-1">@Ui.Number(r.Unsupported) nicht unterstützt</span> }
+                                @if (r.Errors > 0) { <span class="badge badge-red ml-1">@Ui.Number(r.Errors) Fehler</span> }
+                                @if (r.TooLarge > 0) { <span class="badge badge-yellow ml-1">@Ui.Number(r.TooLarge) zu groß</span> }
+                                @if (r.Empty > 0) { <span class="badge badge-yellow ml-1">@Ui.Number(r.Empty) leer</span> }
+                                @if (r.Excluded > 0) { <span class="badge badge-gray ml-1">@Ui.Number(r.Excluded) ausgeschlossen</span> }
+                                @if (r.Missing > 0) { <span class="badge badge-yellow ml-1">@Ui.Number(r.Missing) verschwunden</span> }
+                                @if (r.Reappeared > 0) { <span class="badge badge-green ml-1">@Ui.Number(r.Reappeared) wieder da</span> }
+                                <span class="muted ml-1 text-xs">(@Ui.Duration((int)Math.Min(int.MaxValue, r.DurationMs)))</span>
+                            </summary>
+                            <div class="mt-2 space-y-3">
+                                @if (r.UnsupportedExtensions.Count > 0)
+                                {
+                                    <div>
+                                        <p class="font-medium">Nicht unterstützte Dateitypen</p>
+                                        <ul class="mt-1 space-y-0.5">
+                                            @foreach (var ext in r.UnsupportedExtensions.Take(25))
+                                            {
+                                                <li><code>@ext.Extension</code> <span class="muted">× @Ui.Number(ext.Count)</span> <span class="muted text-xs">– z. B. @string.Join(", ", ext.Examples)</span></li>
+                                            }
+                                        </ul>
+                                    </div>
+                                }
+                                @if (r.Issues.Count > 0)
+                                {
+                                    <div>
+                                        <p class="font-medium">Probleme</p>
+                                        <ul class="mt-1 space-y-0.5">
+                                            @foreach (var issue in r.Issues.Take(50))
+                                            {
+                                                <li><code class="break-all text-xs">@issue.Path</code> – @issue.Message</li>
+                                            }
+                                        </ul>
+                                        @if (r.Issues.Count > 50) { <p class="muted text-xs">… und @(r.Issues.Count - 50) weitere (siehe Protokoll auf der Verarbeitungsseite).</p> }
+                                    </div>
+                                }
+                            </div>
+                        </details>
+                    }
+                </div>
+            </article>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/settings.js" asp-append-version="true"></script>
+}

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Dms.Core</RootNamespace>
+    <Description>Technologiefreie Kernlogik des LocalDMS (Domänenbegriffe, Textverarbeitung, Suche, Sicherheit, Jobs, KI-Validierung).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dms.UnitTests" />
+  </ItemGroup>
+</Project>

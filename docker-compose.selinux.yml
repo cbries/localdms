@@ -1,0 +1,23 @@
+# LocalDMS – Override: SELinux-Hosts (Fedora, RHEL, CentOS Stream, …).
+#
+# Problem: Unter SELinux dürfen Container nur Dateien mit passendem Label lesen. Das eigene Datenverzeichnis wird in
+# docker-compose.yml per „selinux: z“ passend markiert. Ihre Archivordner (DMS_SOURCES_DIR) sollen dagegen NICHT
+# umgelabelt werden – das könnte andere Dienste (z. B. Samba-Freigaben) stören und ist auf NFS/CIFS gar nicht möglich.
+#
+# Lösung: Für Web und Worker wird die SELinux-Trennung deaktiviert (label=disable). Alle übrigen Schutzmaßnahmen
+# (kein root, schreibgeschütztes Dateisystem, keine Zusatzrechte, Quellordner nur lesbar) bleiben aktiv.
+#
+# Aktivieren in .env, z. B.:  COMPOSE_FILE=docker-compose.yml:docker-compose.selinux.yml
+#                             COMPOSE_FILE=docker-compose.yml:docker-compose.hostnet.yml:docker-compose.selinux.yml
+#
+# Alternative ohne diese Datei: Quellordner einmalig selbst freigeben, z. B.
+#   chcon -R -t container_file_t /pfad/zum/archiv      (lokale Datenträger)
+#   mount -o context="system_u:object_r:container_file_t:s0" …   (NFS/CIFS)
+
+services:
+  web:
+    security_opt:
+      - label=disable
+  worker:
+    security_opt:
+      - label=disable

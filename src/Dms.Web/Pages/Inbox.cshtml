@@ -1,0 +1,117 @@
+@page
+@model Dms.Web.Pages.InboxModel
+@{
+    ViewData["Title"] = "Posteingang";
+    var editor = User.IsEditor();
+}
+<div class="space-y-5" data-inbox-page>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-semibold">Posteingang</h1>
+            <p class="muted mt-1 text-sm">Hier stehen Dokumente, die Sie noch nicht geprüft haben – auch wenn ihre Verarbeitung bereits abgeschlossen ist. „Prüfung nötig“ kennzeichnet zusätzliche Prüfhinweise. Im Prüfmodus bestätigen Sie mit <span class="kbd">Strg</span>+<span class="kbd">Enter</span> und springen direkt zum nächsten Dokument.</p>
+        </div>
+        @if (Model.Items.Count > 0)
+        {
+            <a href="@Model.ReviewUrl(Model.Items[0].Id)" class="btn btn-primary"><i class="fa-solid fa-play"></i>Prüfung starten</a>
+        }
+    </div>
+
+    <div class="tabs" role="tablist">
+        @foreach (var (key, label) in InboxQuery.Filters)
+        {
+            <a class="tab @(key == Model.Filter ? "active" : "")" href="/Inbox@(key == "all" ? "" : "?filter=" + key)" aria-current="@(key == Model.Filter ? "page" : null)">
+                @label <span class="badge @(key == "failed" && Model.Counts[key] > 0 ? "badge-red" : key == "no-text" && Model.Counts[key] > 0 ? "badge-yellow" : "badge-gray") ml-1">@Ui.Number(Model.Counts[key])</span>
+            </a>
+        }
+    </div>
+
+    @if (Model.Items.Count == 0)
+    {
+        <div class="card flex flex-col items-center gap-3 px-6 py-16 text-center">
+            <span class="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-2xl text-emerald-600 dark:bg-emerald-900/30"><i class="fa-solid fa-check"></i></span>
+            <h2 class="text-lg font-medium">Alles erledigt</h2>
+            <p class="muted max-w-md text-sm">@(Model.Filter == "all" ? "Im Posteingang liegen keine offenen Dokumente. Neue Dateien erscheinen hier automatisch, sobald sie importiert wurden." : "Für diesen Filter gibt es keine Dokumente.")</p>
+            @if (editor)
+            {
+                <button type="button" class="btn btn-secondary" data-upload-trigger><i class="fa-solid fa-cloud-arrow-up"></i>Dokumente hochladen</button>
+            }
+        </div>
+    }
+    else
+    {
+        @if (editor)
+        {
+            <div class="card sticky top-[4.5rem] z-10 hidden" data-bulkbar>
+                <div class="flex flex-wrap items-center gap-3 px-4 py-2">
+                    <span class="text-sm font-medium"><span data-selected-count>0</span> ausgewählt</span>
+                    <button type="button" class="btn btn-success btn-sm" data-bulk="review"><i class="fa-solid fa-check-double"></i>Als geprüft markieren</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bulk="trash" data-confirm="Ausgewählte Dokumente in den Papierkorb verschieben?"><i class="fa-solid fa-trash-can"></i>Papierkorb</button>
+                    <button type="button" class="btn btn-ghost btn-sm ml-auto" data-select-none>Auswahl aufheben</button>
+                </div>
+            </div>
+        }
+        <div class="card divide-y divide-slate-100 dark:divide-slate-800">
+            @if (editor)
+            {
+                <div class="flex items-center gap-3 px-4 py-2 text-xs"><label class="flex items-center gap-2"><input type="checkbox" class="checkbox" data-select-all /> Alle auf dieser Seite auswählen</label></div>
+            }
+            @foreach (var item in Model.Items)
+            {
+                var busy = item.Status is DocumentStatus.Pending or DocumentStatus.Processing || item.AiStatus == AiStatus.Pending;
+                <article class="flex items-start gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40" data-inbox-item="@item.Id">
+                    @if (editor) { <input type="checkbox" class="checkbox mt-1" data-select value="@item.Id" aria-label="Auswählen" /> }
+                    <a href="@Model.ReviewUrl(item.Id)" class="hidden h-16 w-12 shrink-0 overflow-hidden rounded bg-slate-100 ring-1 ring-slate-200 sm:block dark:bg-slate-800 dark:ring-slate-700" tabindex="-1" aria-hidden="true">
+                        @if (item.HasThumbnail)
+                        {
+                            <img src="/api/documents/@item.Id/thumbnail" alt="" loading="lazy" class="size-full object-cover object-top" />
+                        }
+                        else
+                        {
+                            <span class="flex size-full items-center justify-center text-slate-400"><i class="fa-solid @Ui.Icon(item.TypeIcon)"></i></span>
+                        }
+                    </a>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-baseline gap-x-2">
+                            <a href="@Model.ReviewUrl(item.Id)" class="font-medium text-slate-900 hover:underline dark:text-white">@item.Title</a>
+                            @if (item.Amount is not null) { <span class="text-sm font-medium text-slate-600 dark:text-slate-300">@Ui.Amount(item.Amount, item.Currency)</span> }
+                        </div>
+                        <div class="muted mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                            <span title="Importiert"><i class="fa-regular fa-clock mr-1"></i>@Ui.Relative(item.ImportedAt)</span>
+                            @if (item.Date is not null) { <span><i class="fa-regular fa-calendar mr-1"></i>@Ui.Date(item.Date)</span> }
+                            @if (item.Correspondent is not null) { <span><i class="fa-regular fa-building mr-1"></i>@item.Correspondent</span> }
+                            @if (item.Type is not null) { @Markup.Chip(item.Type, item.TypeColor, item.TypeIcon) }
+                            @if (item.Category is not null) { @Markup.Chip(item.Category, item.CategoryColor) }
+                            <span class="truncate" title="@item.FileName"><i class="fa-regular fa-file mr-1"></i>@Ui.Truncate(item.FileName, 50)</span>
+                        </div>
+                        <div class="mt-1.5 flex flex-wrap gap-1">
+                            @Markup.Badge(Ui.Review(item.Review))
+                            @if (busy) { <span class="badge badge-blue"><i class="fa-solid fa-spinner fa-spin"></i>wird verarbeitet</span> }
+                            @if (item.WithoutText) { <span class="badge badge-yellow" title="Kein Text erkannt; KI-Analyse und semantische Suche können eingeschränkt sein."><i class="fa-solid fa-triangle-exclamation"></i>Kein Text erkannt</span> }
+                            @if (item.Status == DocumentStatus.Failed) { <span class="badge badge-red" title="@item.Error"><i class="fa-solid fa-triangle-exclamation"></i>Fehler</span> }
+                            @if (item.UnverifiedFields > 0) { <span class="badge badge-yellow" title="Angaben, die nicht im Dokumenttext belegt werden konnten"><i class="fa-solid fa-circle-question"></i>@item.UnverifiedFields unbelegt</span> }
+                            @if (item.Tax is TaxRelevance.Potential or TaxRelevance.Confirmed) { @Markup.Badge(Ui.Tax(item.Tax)) }
+                        </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1">
+                        @if (editor && !busy)
+                        {
+                            <button type="button" class="btn btn-ghost btn-sm" data-quick-review="@item.Id" title="Vorschläge unverändert übernehmen"><i class="fa-solid fa-check"></i><span class="hidden md:inline">Bestätigen</span></button>
+                        }
+                        <a href="@Model.ReviewUrl(item.Id)" class="btn btn-secondary btn-sm"><i class="fa-solid fa-pen-to-square"></i><span class="hidden md:inline">Prüfen</span></a>
+                    </div>
+                </article>
+            }
+        </div>
+        @if (Model.Pages > 1)
+        {
+            <nav class="flex items-center justify-center gap-2" aria-label="Seiten">
+                @if (Model.CurrentPage > 1) { <a class="btn btn-secondary btn-sm" href="@Markup.With(HttpContext.Request, ("page", (Model.CurrentPage - 1).ToString()))"><i class="fa-solid fa-chevron-left"></i>Zurück</a> }
+                <span class="muted text-sm">Seite @Model.CurrentPage von @Model.Pages</span>
+                @if (Model.CurrentPage < Model.Pages) { <a class="btn btn-secondary btn-sm" href="@Markup.With(HttpContext.Request, ("page", (Model.CurrentPage + 1).ToString()))">Weiter<i class="fa-solid fa-chevron-right"></i></a> }
+            </nav>
+        }
+    }
+</div>
+@section Scripts {
+    <script type="module" src="~/js/documents.js" asp-append-version="true"></script>
+}

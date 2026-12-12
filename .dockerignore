@@ -1,0 +1,24 @@
+# Build-Kontext klein und frei von Laufzeitdaten halten (Dokumente und Geheimnisse gehören nie in ein Image).
+**/bin/
+**/obj/
+**/node_modules/
+**/TestResults/
+**/*.user
+.vs/
+.idea/
+.vscode/
+.git/
+.dev/
+data/
+sources/
+inbox/
+backups/
+.env
+.env.*
+.maintenance.lock
+*.local.json
+appsettings.Local.json
+docs/
+tests/
+src/Dms.Web/wwwroot/css/app.css
+src/Dms.Web/wwwroot/lib/

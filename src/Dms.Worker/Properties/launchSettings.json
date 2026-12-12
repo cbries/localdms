@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Dms.Worker": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

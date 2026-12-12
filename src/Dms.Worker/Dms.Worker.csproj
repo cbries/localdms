@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <RootNamespace>Dms.Worker</RootNamespace>
+    <AssemblyName>Dms.Worker</AssemblyName>
+    <Description>Hintergrundverarbeitung: Quellenüberwachung, Import, Textextraktion, OCR, KI-Analyse, Embeddings und Wartung.</Description>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dms.Infrastructure/Dms.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dms.UnitTests" />
+    <InternalsVisibleTo Include="Dms.IntegrationTests" />
+  </ItemGroup>
+</Project>

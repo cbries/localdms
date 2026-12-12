@@ -1,0 +1,31 @@
+# Build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+TestResults/
+build-artifacts/
+
+# Node / generated UI assets
+node_modules/
+src/Dms.Web/wwwroot/css/app.css
+src/Dms.Web/wwwroot/lib/
+
+# Local configuration and runtime data (never commit documents or secrets)
+.env
+.env.*
+!.env.example
+/data/*
+!/data/.gitkeep
+/sources/*
+!/sources/.gitkeep
+/inbox/
+/backups/
+/.dev/
+appsettings.Local.json
+*.local.json
+
+# Betriebsskripte
+.maintenance.lock

@@ -1,0 +1,4 @@
+# Deutsche Anführungszeichen („…“) in Meldungen sind beabsichtigt; $-Ausdrücke in '…' werden bewusst erst im Container ausgewertet.
+disable=SC1111,SC2016
+source-path=SCRIPTDIR
+external-sources=true

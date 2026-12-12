@@ -1,0 +1,24 @@
+@{
+    var active = ViewData["SettingsTab"] as string ?? "general";
+    (string Key, string Href, string Icon, string Label)[] tabs =
+    [
+        ("general", "/Settings", "fa-sliders", "Allgemein"),
+        ("sources", "/Settings/Sources", "fa-folder-tree", "Quellen"),
+        ("models", "/Settings/Models", "fa-robot", "KI-Modelle"),
+        ("users", "/Settings/Users", "fa-users", "Benutzer"),
+        ("system", "/Settings/System", "fa-server", "System & Wartung"),
+        ("audit", "/Settings/Audit", "fa-clipboard-list", "Änderungsprotokoll"),
+    ];
+}
+<div class="space-y-3">
+    <div>
+        <h1 class="text-2xl font-semibold">Einstellungen</h1>
+        <p class="muted mt-1 text-sm">Alle Einstellungen wirken sofort für Web und Worker – ein Neustart ist nicht nötig.</p>
+    </div>
+    <nav class="tabs" aria-label="Einstellungsbereiche">
+        @foreach (var tab in tabs)
+        {
+            <a href="@tab.Href" class="tab @(tab.Key == active ? "active" : null)" aria-current="@(tab.Key == active ? "page" : null)"><i class="fa-solid @tab.Icon mr-1.5"></i>@tab.Label</a>
+        }
+    </nav>
+</div>

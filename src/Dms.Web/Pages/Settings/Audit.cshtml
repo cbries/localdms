@@ -1,0 +1,102 @@
+@page
+@model Dms.Web.Pages.Settings.AuditModel
+@using Dms.Web.Pages.Settings
+@{
+    ViewData["Title"] = "Änderungsprotokoll";
+    ViewData["SettingsTab"] = "audit";
+    var r = Model.Result;
+}
+
+<div class="space-y-5">
+    <partial name="_SettingsNav" />
+
+    <form method="get" class="card card-body flex flex-wrap items-end gap-3" role="search" aria-label="Protokoll filtern">
+        <div>
+            <label class="label" for="f-action">Bereich</label>
+            <select class="select" id="f-action" name="action" data-autosubmit>
+                <option value="">Alle Bereiche</option>
+                @foreach (var g in AuditModel.Groups)
+                {
+                    <option value="@g.Prefix" selected="@(Model.ActionFilter == g.Prefix)">@g.Label</option>
+                }
+            </select>
+        </div>
+        <div>
+            <label class="label" for="f-user">Benutzer</label>
+            <input class="input" id="f-user" name="user" value="@Model.UserFilter" placeholder="Name enthält …" />
+        </div>
+        <div>
+            <label class="label" for="f-entity">Objekt-ID</label>
+            <input class="input font-mono" id="f-entity" name="entity" value="@Model.Entity" placeholder="z. B. Dokument-ID" />
+        </div>
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-filter"></i>Filtern</button>
+        @if (Model.Filtered) { <a href="/Settings/Audit" class="btn btn-ghost">Zurücksetzen</a> }
+        <a href="@Model.CsvUrl()" class="btn btn-ghost ml-auto" title="Bis zu @Ui.Number(AuditModel.MaxExportRows) Einträge mit den aktuellen Filtern"><i class="fa-solid fa-file-csv"></i>CSV-Export</a>
+    </form>
+
+    <section class="card overflow-hidden" aria-label="Protokolleinträge">
+        <div class="card-header">
+            <p class="text-sm"><strong>@Ui.Number(r.Total)</strong> Einträge @if (Model.Filtered) { <span class="muted">(gefiltert)</span> }</p>
+            <p class="muted text-xs">Wer hat wann was geändert – Anmeldungen, Bearbeitungen, Löschungen und Einstellungen.</p>
+        </div>
+        @if (r.Items.Count == 0)
+        {
+            <p class="card-body muted text-sm">Keine Einträge gefunden.</p>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="table">
+                    <thead><tr><th>Zeitpunkt</th><th>Benutzer</th><th>Aktion</th><th>Objekt</th><th>Details</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in r.Items)
+                        {
+                            var link = AuditModel.EntityLink(e);
+                            <tr>
+                                <td class="whitespace-nowrap text-sm" title="@Ui.Relative(e.Timestamp)">@e.Timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", Ui.German)</td>
+                                <td class="text-sm">
+                                    @if (e.UserName is not null) { <a class="hover:underline" href="?user=@Uri.EscapeDataString(e.UserName)">@e.UserName</a> } else { <span class="muted">–</span> }
+                                    @if (e.IpAddress is not null) { <p class="muted font-mono text-[11px]">@e.IpAddress</p> }
+                                </td>
+                                <td><span class="badge @AuditModel.Css(e.Action)" title="@e.Action">@AuditModel.Label(e.Action)</span></td>
+                                <td class="text-xs">
+                                    @if (e.EntityType is not null)
+                                    {
+                                        <span class="muted">@e.EntityType</span>
+                                        @if (e.EntityId is not null)
+                                        {
+                                            <br />
+                                            @if (link is not null) { <a class="font-mono text-brand-700 hover:underline dark:text-brand-300" href="@link">@Ui.Truncate(e.EntityId, 13)</a> }
+                                            else { <span class="font-mono">@Ui.Truncate(e.EntityId, 24)</span> }
+                                            <a class="muted ml-1" href="?entity=@Uri.EscapeDataString(e.EntityId)" title="Alle Einträge zu diesem Objekt"><i class="fa-solid fa-filter text-[10px]"></i></a>
+                                        }
+                                    }
+                                </td>
+                                <td class="max-w-md text-xs">
+                                    @if (!string.IsNullOrWhiteSpace(e.Details) && e.Details != "{}")
+                                    {
+                                        @if (e.Details.Length <= 120) { <code class="break-all">@e.Details</code> }
+                                        else
+                                        {
+                                            <details><summary class="cursor-pointer"><code class="break-all">@Ui.Truncate(e.Details, 100)</code></summary><pre class="mt-1 whitespace-pre-wrap break-all">@e.Details</pre></details>
+                                        }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (Model.PageCount > 1)
+            {
+                <nav class="card-body flex items-center justify-between border-t border-slate-100 dark:border-slate-800" aria-label="Seiten">
+                    <span class="muted text-sm">Seite @Model.PageNumber von @Model.PageCount</span>
+                    <div class="flex gap-2">
+                        @if (Model.PageNumber > 1) { <a class="btn btn-secondary btn-sm" href="@Model.PageUrl(Model.PageNumber - 1)" rel="prev"><i class="fa-solid fa-chevron-left"></i>Neuer</a> }
+                        @if (Model.PageNumber < Model.PageCount) { <a class="btn btn-secondary btn-sm" href="@Model.PageUrl(Model.PageNumber + 1)" rel="next">Älter<i class="fa-solid fa-chevron-right"></i></a> }
+                    </div>
+                </nav>
+            }
+        }
+    </section>
+</div>

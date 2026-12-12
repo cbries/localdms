@@ -1,0 +1,271 @@
+@page
+@model Dms.Web.Pages.Settings.SystemModel
+@{
+    ViewData["Title"] = "System & Wartung";
+    ViewData["SettingsTab"] = "system";
+    var backup = Model.Backup;
+    var stale = Dms.Web.Pages.Settings.SystemModel.BackupIsStale(backup, Model.Now);
+}
+
+<div class="space-y-5">
+    <partial name="_SettingsNav" />
+
+    @* Sicherung zuerst: der wichtigste Betriebshinweis. *@
+    <section class="card" aria-labelledby="backup-title">
+        <div class="card-header">
+            <h2 class="card-title" id="backup-title"><i class="fa-solid fa-shield-halved mr-2 text-brand-600"></i>Datensicherung</h2>
+            @if (backup is null && Model.BackupError is null) { <span class="badge badge-yellow">noch keine Sicherung erfasst</span> }
+            else if (Model.BackupError is not null) { <span class="badge badge-red">Status unlesbar</span> }
+            else if (backup!.Running) { <span class="badge badge-blue"><i class="fa-solid fa-spinner fa-spin"></i>läuft</span> }
+            else if (!backup.Succeeded) { <span class="badge badge-red">letzte Sicherung fehlgeschlagen</span> }
+            else if (stale) { <span class="badge badge-yellow">älter als @((int)Dms.Web.Pages.Settings.SystemModel.BackupWarnAge.TotalDays) Tage</span> }
+            else { <span class="badge badge-green"><i class="fa-solid fa-circle-check"></i>aktuell</span> }
+        </div>
+        <div class="card-body space-y-4">
+            @if (Model.BackupError is not null)
+            {
+                <div class="alert alert-error"><i class="fa-solid fa-triangle-exclamation"></i><span>@Model.BackupError</span></div>
+            }
+            @if (backup is not null)
+            {
+                <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                    <div><dt class="muted">Letzte Sicherung</dt><dd class="font-medium" title="@Ui.DateTime(backup.FinishedAt ?? backup.StartedAt)">@Ui.Relative(backup.FinishedAt ?? backup.StartedAt) <span class="muted">(@Ui.DateTime(backup.FinishedAt ?? backup.StartedAt))</span></dd></div>
+                    <div><dt class="muted">Ergebnis</dt><dd class="font-medium">@(backup.Succeeded ? "erfolgreich" : backup.Running ? "läuft gerade" : "fehlgeschlagen")@if (backup.DurationSeconds is { } secs) { <span class="muted"> · @Ui.Duration((int)(secs * 1000))</span> }</dd></div>
+                    <div><dt class="muted">Größe</dt><dd class="font-medium">@(backup.SizeBytes is { } size ? Ui.Size(size) : "–")@if (backup.IncludesSources == true) { <span class="muted"> · inkl. Quellen</span> }@if (backup.Essential == true) { <span class="muted" title="Ohne OCR-PDFs und Vorschauen (Option --essential)"> · nur Unersetzliches</span> }</dd></div>
+                    <div class="min-w-0"><dt class="muted">Ziel</dt><dd class="truncate font-mono text-xs" title="@backup.Target">@(backup.Target ?? "–")</dd></div>
+                </dl>
+                @if (!string.IsNullOrWhiteSpace(backup.Message))
+                {
+                    <p class="text-sm @(backup.Succeeded || backup.Running ? "muted" : "text-red-600 dark:text-red-400")">@backup.Message</p>
+                }
+                @if (!backup.Succeeded)
+                {
+                    <p class="text-sm">
+                        @if (backup.LastSuccess is { } lastSuccess)
+                        {
+                            <text>Letzte erfolgreiche Sicherung: <strong title="@Ui.DateTime(lastSuccess)">@Ui.Relative(lastSuccess)</strong> <span class="muted">(@Ui.DateTime(lastSuccess))</span></text>
+                        }
+                        else
+                        {
+                            <text><strong>Es gibt noch keine erfolgreiche Sicherung.</strong></text>
+                        }
+                    </p>
+                }
+            }
+            else if (Model.BackupError is null)
+            {
+                <p class="text-sm">Bisher wurde keine Sicherung erfasst. Sichern Sie regelmäßig – vor allem die <strong>Datenbank</strong> (Metadaten, Korrekturen, Benutzer, Einstellungen) und die <strong>Originale</strong> (Uploads und Eingang).</p>
+            }
+            <details class="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700" open="@(backup is null || stale)">
+                <summary class="cursor-pointer font-medium">So sichern Sie das System</summary>
+                <div class="mt-3 space-y-3">
+                    <p>Führen Sie auf dem Docker-Host im Projektordner aus:</p>
+                    <div class="flex items-center gap-2"><code class="snippet flex-1">./scripts/backup.sh</code><button type="button" class="btn btn-ghost btn-sm" data-copy="./scripts/backup.sh" title="Kopieren"><i class="fa-regular fa-copy"></i></button></div>
+                    <p>Automatisch jede Nacht um 2 Uhr (Eintrag per <code>crontab -e</code>):</p>
+                    <div class="flex items-center gap-2"><code class="snippet flex-1 overflow-x-auto whitespace-nowrap">0 2 * * * cd /pfad/zu/localDms &amp;&amp; ./scripts/backup.sh --keep 14 &gt;&gt; backups/backup.log 2&gt;&amp;1</code><button type="button" class="btn btn-ghost btn-sm" data-copy="0 2 * * * cd /pfad/zu/localDms && ./scripts/backup.sh --keep 14 >> backups/backup.log 2>&1" title="Kopieren"><i class="fa-regular fa-copy"></i></button></div>
+                    <ul class="list-disc space-y-1 pl-5">
+                        <li><strong>Gesichert:</strong> Datenbank (konsistenter Dump im laufenden Betrieb – Metadaten, Korrekturen, Benutzer, Einstellungen), Originale, Eingang, Quarantäne sowie OCR-PDFs und Vorschauen.</li>
+                        <li><strong>Platzsparend:</strong> Unveränderte Dateien werden per Hardlink aus der vorherigen Sicherung übernommen – jede Sicherung ist vollständig, belegt aber nur Platz für neue Dateien.</li>
+                        <li><code>--essential</code> sichert nur Unersetzliches (ohne OCR-PDFs und Vorschauen); nach einer Wiederherstellung müssen diese per „Neu verarbeiten“ erneut erzeugt werden.</li>
+                        <li><strong>Nicht enthalten:</strong> Ihre eingebundenen Quellordner – diese sichern Sie wie gewohnt (z. B. über das NAS). Mit <code>--with-sources</code> werden sie zusätzlich archiviert.</li>
+                        <li><code>--keep 14</code> behält die letzten 14 Sicherungen; ohne diese Option wird nie etwas gelöscht.</li>
+                        <li>Wiederherstellen – auch auf einem neuen Host: <code>./scripts/restore.sh backups/&lt;sicherung&gt;</code>.</li>
+                    </ul>
+                    <p class="muted text-xs">Statusdatei: <span class="font-mono">@Model.BackupFilePath</span></p>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <div class="grid gap-5 lg:grid-cols-2">
+        <section class="card" aria-labelledby="app-title">
+            <div class="card-header"><h2 class="card-title" id="app-title"><i class="fa-solid fa-circle-info mr-2 text-brand-600"></i>Anwendung</h2></div>
+            <dl class="card-body grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+                <dt class="muted">Version</dt><dd class="font-medium">localDMS @Model.App.Version @if (Model.App.Commit is not null) { <span class="muted font-mono text-xs">(@Model.App.Commit)</span> }</dd>
+                <dt class="muted">Laufzeit</dt><dd>@Model.App.Runtime</dd>
+                <dt class="muted">Betriebssystem</dt><dd class="break-words">@Model.App.Os @if (Model.App.InContainer) { <span class="badge badge-blue ml-1"><i class="fa-brands fa-docker"></i>Container</span> }</dd>
+                <dt class="muted">Host</dt><dd class="font-mono text-xs leading-5">@Model.App.Host</dd>
+                <dt class="muted">Umgebung</dt><dd>@Model.App.Environment</dd>
+                <dt class="muted">Gestartet</dt><dd title="@Ui.DateTime(Model.App.StartedAt)">@Ui.Relative(Model.App.StartedAt)</dd>
+            </dl>
+        </section>
+
+        <section class="card" aria-labelledby="db-title">
+            <div class="card-header">
+                <h2 class="card-title" id="db-title"><i class="fa-solid fa-database mr-2 text-brand-600"></i>Datenbank</h2>
+                @if (Model.Database.Error is not null) { <span class="badge badge-red">Fehler</span> }
+                else if (Model.Database.PendingMigrations.Count > 0) { <span class="badge badge-yellow">@Model.Database.PendingMigrations.Count Migration(en) ausstehend</span> }
+                else { <span class="badge badge-green">aktuell</span> }
+            </div>
+            <div class="card-body space-y-3 text-sm">
+                @if (Model.Database.Error is not null)
+                {
+                    <div class="alert alert-error"><i class="fa-solid fa-triangle-exclamation"></i><span>@Model.Database.Error</span></div>
+                }
+                else
+                {
+                    <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+                        <dt class="muted">PostgreSQL</dt><dd>@Model.Database.Version @if (Model.Database.VectorVersion is not null) { <span class="muted">· pgvector @Model.Database.VectorVersion</span> }</dd>
+                        <dt class="muted">Größe</dt><dd class="font-medium">@Ui.Size(Model.Database.SizeBytes)</dd>
+                        <dt class="muted">Schema</dt><dd>@Model.Database.AppliedMigrations Migration(en) angewendet @if (Model.Database.PendingMigrations.Count > 0) { <span class="text-amber-600">– ausstehend: @string.Join(", ", Model.Database.PendingMigrations) (werden beim Start des Workers angewendet)</span> }</dd>
+                    </dl>
+                    <details>
+                        <summary class="muted cursor-pointer text-xs">Größte Tabellen</summary>
+                        <table class="table mt-2 text-xs">
+                            <thead><tr><th>Tabelle</th><th class="text-right">Zeilen (ca.)</th><th class="text-right">Größe</th></tr></thead>
+                            <tbody>
+                                @foreach (var t in Model.Database.Tables)
+                                {
+                                    <tr><td class="font-mono">@t.Name</td><td class="text-right tabular-nums">@Ui.Number(t.Rows)</td><td class="text-right tabular-nums">@Ui.Size(t.Bytes)</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </details>
+                }
+            </div>
+        </section>
+    </div>
+
+    <section class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-label="Kennzahlen">
+        <div class="card flex flex-col gap-0.5 p-4"><span class="muted text-xs">Dokumente</span><strong class="kpi text-xl">@Ui.Number(Model.Stats.Documents)</strong><span class="muted text-xs">@Ui.Size(Model.Stats.ArchiveBytes)</span></div>
+        <div class="card flex flex-col gap-0.5 p-4"><span class="muted text-xs">Seiten</span><strong class="kpi text-xl">@Ui.Number(Model.Stats.Pages)</strong><span class="muted text-xs">geschätzt</span></div>
+        <div class="card flex flex-col gap-0.5 p-4"><span class="muted text-xs">Textabschnitte</span><strong class="kpi text-xl">@Ui.Number(Model.Stats.Chunks)</strong><span class="muted text-xs">@Ui.Number(Model.Stats.Embeddings) Embeddings</span></div>
+        <div class="card flex flex-col gap-0.5 p-4"><span class="muted text-xs">Papierkorb</span><strong class="kpi text-xl">@Ui.Number(Model.Stats.Trash)</strong><span class="muted text-xs">Dokumente</span></div>
+        <div class="card flex flex-col gap-0.5 p-4"><span class="muted text-xs">Quellen · Benutzer</span><strong class="kpi text-xl">@Model.Stats.Sources · @Model.Stats.Users</strong><span class="muted text-xs">&nbsp;</span></div>
+        <div class="card flex flex-col gap-0.5 p-4"><span class="muted text-xs">Protokolleinträge</span><strong class="kpi text-xl">@Ui.Number(Model.Stats.Events)</strong><span class="muted text-xs">@Ui.Number(Model.Stats.AuditEntries) Änderungen</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="dirs-title">
+        <div class="card-header">
+            <h2 class="card-title" id="dirs-title"><i class="fa-solid fa-hard-drive mr-2 text-brand-600"></i>Speicherorte</h2>
+            <button type="button" class="btn btn-secondary btn-sm" data-dir-sizes data-busy-label="Ermittle …"><i class="fa-solid fa-calculator"></i>Belegung ermitteln</button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="table">
+                <thead><tr><th>Bereich</th><th>Pfad</th><th>Datenträger</th><th class="text-right">Belegung</th></tr></thead>
+                <tbody>
+                    @foreach (var d in Model.Directories)
+                    {
+                        <tr>
+                            <td>
+                                <p class="font-medium">@d.Label @if (d.Irreplaceable && d.Key is "originals" or "quarantine") { <span class="badge badge-purple ml-1" title="Nicht wiederherstellbar – unbedingt sichern">sichern!</span> } else if (d.Key is "thumbnails" or "derived") { <span class="badge badge-gray ml-1" title="Wird bei erneuter Verarbeitung neu erzeugt">regenerierbar</span> }</p>
+                                <p class="muted text-xs">@d.Description</p>
+                            </td>
+                            <td class="font-mono text-xs">
+                                <span class="break-all">@d.Path</span>
+                                @if (!d.Exists) { <span class="badge badge-yellow ml-1">fehlt</span> }
+                            </td>
+                            <td class="whitespace-nowrap text-xs">
+                                @if (d.TotalBytes is { } total && d.FreeBytes is { } free && total > 0)
+                                {
+                                    var used = 100.0 * (total - free) / total;
+                                    <div class="w-40">
+                                        <div class="progress" title="@used.ToString("0.0", Ui.German) % belegt"><span class="@(used > 90 ? "bg-red-500" : used > 75 ? "bg-amber-500" : null)" style="width:@used.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)%"></span></div>
+                                        <p class="muted mt-1">@Ui.Size(free) frei von @Ui.Size(total)</p>
+                                    </div>
+                                }
+                                @if (d.Mount is { } mount)
+                                {
+                                    <p class="muted mt-1" title="@mount.Device → @mount.MountPoint">@mount.FileSystem@(mount.ReadOnly ? " · nur lesbar" : null)@if (mount.IsNetwork) { <span class="badge badge-blue ml-1" title="Netzlaufwerk: Änderungen werden über die regelmäßigen Scans erkannt.">Netzwerk</span> }</p>
+                                }
+                            </td>
+                            <td class="whitespace-nowrap text-right text-sm tabular-nums" data-dir-size="@d.Key" title="@(d.Key is "sources" ? "Archivordner werden nicht gezählt – sie liegen außerhalb des DMS-Speichers und können sehr groß sein." : null)">–</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="card-body muted pt-0 text-xs">Neue Ordner (z. B. ein weiteres NAS-Verzeichnis) werden über einen Docker-Mount unter <span class="font-mono">@Model.Directories.First(d => d.Key == "sources").Path</span> eingebunden – siehe Anleitung „Quellen hinzufügen“. Danach unter <a class="underline" href="/Settings/Sources">Quellen</a> auswählen.</p>
+    </section>
+
+    <section class="card" aria-labelledby="worker-title">
+        <div class="card-header">
+            <h2 class="card-title" id="worker-title"><i class="fa-solid fa-gears mr-2 text-brand-600"></i>Verarbeitungsdienst (Worker)</h2>
+            <a href="/Processing" class="btn btn-ghost btn-sm">Live-Monitor<i class="fa-solid fa-arrow-right"></i></a>
+        </div>
+        <div class="card-body space-y-4">
+            @if (Model.Workers.Count == 0)
+            {
+                <div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation"></i><span>Es hat sich noch kein Worker gemeldet. Ohne Worker werden keine Dokumente verarbeitet – prüfen Sie mit <code>docker compose ps</code>, ob der Dienst <code>worker</code> läuft.</span></div>
+            }
+            @foreach (var w in Model.Workers)
+            {
+                <div class="rounded-lg border border-slate-200 p-4 dark:border-slate-700 @(w.Online ? null : "opacity-70")">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <p class="font-medium">
+                            <span class="font-mono">@w.HostName</span>
+                            @if (w.Online) { <span class="badge badge-green ml-1">online</span> } else { <span class="badge badge-gray ml-1">offline seit @Ui.Relative(w.HeartbeatAt)</span> }
+                        </p>
+                        <p class="muted text-xs">Version @w.Version · gestartet @Ui.Relative(w.StartedAt)</p>
+                    </div>
+                    @if (w.Tools.Count > 0)
+                    {
+                        <ul class="mt-3 grid gap-2 text-sm md:grid-cols-2">
+                            @foreach (var tool in w.Tools)
+                            {
+                                <li class="flex items-start gap-2">
+                                    <i class="fa-solid @(tool.Available ? "fa-circle-check text-emerald-600" : "fa-circle-xmark text-amber-500") mt-0.5"></i>
+                                    <span>
+                                        <strong>@tool.Name</strong> <span class="muted">– @tool.Purpose</span>@if (tool.Version is { } v && v != "ja") { <span class="muted font-mono text-xs"> (@Ui.Truncate(v, 40))</span> }
+                                        @if (tool.Hint is not null) { <br /><span class="text-xs text-amber-700 dark:text-amber-400">@tool.Hint</span> }
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                        <p class="mt-3 text-sm"><span class="muted">OCR-Sprachen:</span> @if (w.Languages.Count == 0) { <span>–</span> } else { @foreach (var l in w.Languages) { <span class="badge badge-gray mr-1 font-mono">@l</span> } }</p>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="maint-title">
+        <div class="card-header"><h2 class="card-title" id="maint-title"><i class="fa-solid fa-screwdriver-wrench mr-2 text-brand-600"></i>Wartung</h2></div>
+        <div class="card-body grid gap-4 @(Model.InactiveEmbeddingModels.Count > 0 ? "md:grid-cols-2 xl:grid-cols-5" : "md:grid-cols-2 xl:grid-cols-4")">
+            <form method="post" asp-page-handler="Backlog" class="flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                <h3 class="font-medium"><i class="fa-solid fa-wand-magic-sparkles mr-1.5 text-brand-600"></i>KI-Analyse nachholen</h3>
+                <p class="muted flex-1 text-sm">Reiht Dokumente ein, die ohne KI importiert wurden (z. B. weil Ollama nicht lief). Läuft sonst automatisch alle 10 Minuten.</p>
+                <button type="submit" class="btn btn-secondary" data-busy-label="Reihe ein …"><i class="fa-solid fa-play"></i>Jetzt nachholen</button>
+            </form>
+            <form method="post" asp-page-handler="Embeddings" class="flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                <h3 class="font-medium"><i class="fa-solid fa-diagram-project mr-1.5 text-brand-600"></i>Semantische Suche abgleichen</h3>
+                <p class="muted flex-1 text-sm">Erzeugt fehlende oder veraltete Embeddings (nach Modellwechsel oder geänderter Abschnittsgröße).</p>
+                <button type="submit" class="btn btn-secondary" data-busy-label="Gleiche ab …"><i class="fa-solid fa-rotate"></i>Jetzt abgleichen</button>
+            </form>
+            <form method="post" asp-page-handler="TextQuality" class="flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                <h3 class="font-medium"><i class="fa-solid fa-spell-check mr-1.5 text-brand-600"></i>Textqualität prüfen</h3>
+                <p class="muted flex-1 text-sm">
+                    Bewertet gespeicherte Textebenen mit der aktuellen Prüflogik neu und lässt unlesbare (z. B. Zeichensalat defekter Schriftkodierungen in Kontoauszügen) per OCR neu erkennen. Läuft sonst automatisch alle 10 Minuten.
+                    @if (Model.OutdatedExtractions > 0)
+                    {
+                        <span class="block mt-1 font-medium text-amber-700 dark:text-amber-400">@Ui.Number(Model.OutdatedExtractions) Dokument(e) noch nicht geprüft.</span>
+                    }
+                </p>
+                <button type="submit" class="btn btn-secondary" disabled="@(Model.OutdatedExtractions == 0)" data-busy-label="Prüfe …"><i class="fa-solid fa-magnifying-glass"></i>Jetzt prüfen</button>
+            </form>
+            @if (Model.InactiveEmbeddingModels.Count > 0)
+            {
+                var oldModels = string.Join(", ", Model.InactiveEmbeddingModels.Select(m => m.Name));
+                var oldCount = Ui.Number(Model.InactiveEmbeddingModels.Sum(m => m.Embeddings));
+                <form method="post" asp-page-handler="PurgeEmbeddings" class="flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                    <h3 class="font-medium"><i class="fa-solid fa-broom mr-1.5 text-amber-600"></i>Frühere Embeddings entfernen</h3>
+                    <p class="muted flex-1 text-sm">@oldCount Embedding(s) früherer Modelle (@oldModels) belegen Speicher, werden aber nicht mehr gesucht. Behalten lohnt sich nur, wenn Sie zum früheren Modell zurückwechseln möchten.</p>
+                    <button type="submit" class="btn btn-danger" data-confirm="@oldCount Embedding(s) von @oldModels endgültig löschen? Ein späterer Rückwechsel zu diesem Modell berechnet alle Embeddings neu." data-busy-label="Entferne …"><i class="fa-solid fa-broom"></i>Entfernen</button>
+                </form>
+            }
+            <form method="post" asp-page-handler="EmptyTrash" class="flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                <h3 class="font-medium"><i class="fa-solid fa-trash-can mr-1.5 text-red-600"></i>Papierkorb leeren</h3>
+                <p class="muted flex-1 text-sm">Löscht @Ui.Number(Model.Stats.Trash) Dokument(e) endgültig aus dem DMS. Dateien in Ihren Quellordnern bleiben unberührt.</p>
+                <button type="submit" class="btn btn-danger" disabled="@(Model.Stats.Trash == 0)" data-confirm="@Ui.Number(Model.Stats.Trash) Dokument(e) endgültig löschen? Metadaten, Korrekturen und verwaltete Kopien gehen verloren." data-busy-label="Lösche …"><i class="fa-solid fa-trash-can"></i>Endgültig löschen</button>
+            </form>
+        </div>
+        <div class="card-body flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800">
+            <p class="muted text-sm">Diagnosebericht mit Versionen, Einstellungen, Status und den letzten Warnungen – ohne Dokumentinhalte und Passwörter.</p>
+            <a href="?handler=Diagnostics" class="btn btn-ghost" download><i class="fa-solid fa-file-arrow-down"></i>Diagnose herunterladen</a>
+        </div>
+    </section>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/settings.js" asp-append-version="true"></script>
+}

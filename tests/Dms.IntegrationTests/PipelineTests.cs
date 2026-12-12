@@ -1,0 +1,267 @@
+using Dms.Core.Domain;
+using Dms.Infrastructure.Ai;
+using Dms.Infrastructure.Data;
+using Dms.Infrastructure.Jobs;
+using Dms.Infrastructure.Processing;
+using Dms.Infrastructure.Search;
+using Dms.Infrastructure.Storage;
+using Dms.IntegrationTests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+
+namespace Dms.IntegrationTests;
+
+/// <summary>Import → Text → Index → KI-Klassifizierung → Embeddings mit echter Datenbank und Ollama-Stub.</summary>
+public sealed class PipelineTests(PostgresFixture postgres)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task UploadedInvoiceRunsThroughTheCompletePipeline()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+
+        var upload = await host.UploadAsync("Rechnung Heizung.txt", SampleDocuments.Invoice);
+        Assert.Equal(ImportOutcomeKind.Imported, upload.Kind);
+        var executed = await host.DrainAsync();
+
+        Assert.All(executed, e => Assert.Equal(JobOutcome.Succeeded, e.Outcome));
+        Assert.Equal([JobType.Extract, JobType.Thumbnail, JobType.Classify, JobType.Embed], executed.Select(e => e.Type).Order());
+        Assert.Equal(1, host.Ollama.Count("api/chat"));
+
+        await using var db = await host.DbAsync();
+        var document = await db.Documents.AsNoTracking()
+            .Include(d => d.Correspondent).Include(d => d.DocumentType).Include(d => d.Category).Include(d => d.Fields).Include(d => d.Steps)
+            .SingleAsync(d => d.Id == upload.DocumentId, Ct);
+        Assert.Equal(DocumentStatus.Completed, document.Status);
+        Assert.Equal((AiStatus.Completed, AiStatus.Completed), (document.AiStatus, document.EmbeddingStatus));
+        Assert.Equal("Rechnung Heizungswartung Schmidt", document.Title);
+        Assert.Equal("handwerkerrechnung", document.DocumentType?.Key);
+        Assert.Equal("rechnungen", document.Category?.Key);
+        Assert.Equal("Heizungsbau Schmidt GmbH", document.Correspondent?.Name);
+        Assert.Equal(new DateOnly(2024, 3, 5), document.DocumentDate);
+        Assert.Equal((238.00m, "EUR"), (document.AmountGross, document.Currency));
+        Assert.Equal((TaxRelevance.Potential, "handwerkerleistungen", 2024), (document.TaxRelevance, document.TaxCategoryKey, document.TaxYear));
+        Assert.Equal(ReviewStatus.New, document.ReviewStatus);
+
+        var invoiceNumber = Assert.Single(document.Fields, f => f.Key == "invoice_number");
+        Assert.Equal(("RE-2024-0815", EvidenceStatus.Verified, FieldOrigin.Ai), (invoiceNumber.Value, invoiceNumber.EvidenceStatus, invoiceNumber.Origin));
+        Assert.Contains("RE-2024-0815", invoiceNumber.Evidence);
+        Assert.Equal("DE89 3704 0044 0532 0130 00", Assert.Single(document.Fields, f => f.Key == "iban").Value);
+        Assert.Equal("200.00", Assert.Single(document.Fields, f => f.Key == "labor_costs").Value);
+
+        Assert.Equal(StepStatus.Skipped, Assert.Single(document.Steps, s => s.Step == PipelineStep.Thumbnail).Status);
+        Assert.All(document.Steps.Where(s => s.Step is PipelineStep.Extract or PipelineStep.Index or PipelineStep.Classify or PipelineStep.Embed),
+            s => Assert.Equal(StepStatus.Succeeded, s.Status));
+
+        var analysis = Assert.Single(await db.AiAnalyses.Where(a => a.DocumentId == document.Id).ToListAsync(Ct));
+        Assert.Equal(StubOllama.TextModel, analysis.Model);
+        Assert.Contains(await db.Identifiers.Where(i => i.DocumentId == document.Id).ToListAsync(Ct),
+            i => i.Kind == IdentifierKind.Iban && i.NormalizedValue == "DE89370400440532013000");
+        Assert.True(await host.ScalarAsync<long>("SELECT count(*) FROM document_embeddings WHERE document_id = @id", ("id", document.Id)) > 0);
+        Assert.True(File.Exists(host.Get<FileStore>().Resolve(document.StoragePath!)));
+    }
+
+    [Fact]
+    public async Task SameContentIsRecognisedAsDuplicateEvenUnderAnotherName()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var first = await host.UploadAsync("vertrag.txt", SampleDocuments.ElectricityContract);
+        var second = await host.UploadAsync("kopie-vom-vertrag.txt", SampleDocuments.ElectricityContract);
+
+        Assert.Equal(ImportOutcomeKind.Imported, first.Kind);
+        Assert.Equal(ImportOutcomeKind.Duplicate, second.Kind);
+        Assert.Equal(first.DocumentId, second.DocumentId);
+        await using var db = await host.DbAsync();
+        Assert.Equal(1, await db.Documents.CountAsync(Ct));
+        Assert.Empty(Directory.GetFiles(Path.Combine(host.DataRoot, "temp")));
+    }
+
+    [Fact]
+    public async Task InventedValuesFromTheModelAreDiscardedAndFlaggedForReview()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("Hausrat.txt", SampleDocuments.InsurancePolicy);
+
+        await using var db = await host.DbAsync();
+        var document = await db.Documents.AsNoTracking().Include(d => d.Fields).Include(d => d.DocumentType).SingleAsync(d => d.Id == id, Ct);
+        Assert.Equal(AiStatus.Completed, document.AiStatus);
+        Assert.Equal("versicherungspolice", document.DocumentType?.Key);
+        Assert.Null(document.AmountGross);
+        Assert.Equal(ReviewStatus.NeedsReview, document.ReviewStatus);
+        Assert.DoesNotContain(document.Fields, f => f.Key is "invoice_number" or "amount_gross" or "payment_date" or "iban");
+        Assert.DoesNotContain(document.Fields, f => f.Value is not null && (f.Value.Contains("XYZ-999") || f.Value.Contains("999.99")));
+
+        var warnings = (await db.AiAnalyses.SingleAsync(a => a.DocumentId == id, Ct)).Warnings;
+        Assert.Contains("XYZ-999", warnings);
+        Assert.Contains("999,99", warnings);
+        Assert.Contains("IBAN", warnings);
+    }
+
+    [Fact]
+    public async Task DocumentsStaySearchableWithoutOllamaAndAiStepsCatchUpLater()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        host.SetOllamaAvailable(false);
+
+        var upload = await host.UploadAsync("Rechnung.txt", SampleDocuments.Invoice);
+        var executed = await host.DrainAsync();
+        Assert.Contains((JobType.Extract, JobOutcome.Succeeded), executed);
+        Assert.Contains((JobType.Classify, JobOutcome.Deferred), executed);
+        Assert.Contains((JobType.Embed, JobOutcome.Deferred), executed);
+
+        await using (var db = await host.DbAsync())
+        {
+            var document = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == upload.DocumentId, Ct);
+            Assert.Equal((DocumentStatus.Searchable, AiStatus.Pending, AiStatus.Pending), (document.Status, document.AiStatus, document.EmbeddingStatus));
+            Assert.All(await db.Jobs.Where(j => j.Type == JobType.Classify || j.Type == JobType.Embed).ToListAsync(Ct),
+                j => Assert.Equal((JobStatus.Pending, 0), (j.Status, j.Attempts)));
+        }
+        var search = await host.Get<SearchService>().SearchAsync(new SearchRequest { Query = "Gasheizung" }, Ct);
+        Assert.Equal(upload.DocumentId, Assert.Single(search.Hits).Id);
+        Assert.False(search.SemanticUsed);
+
+        host.SetOllamaAvailable(true);
+        Assert.Equal(2, await host.MakeDelayedJobsDueAsync());
+        executed = await host.DrainAsync();
+        Assert.Equal([(JobType.Classify, JobOutcome.Succeeded), (JobType.Embed, JobOutcome.Succeeded)], executed.Order());
+
+        await using var after = await host.DbAsync();
+        var completed = await after.Documents.AsNoTracking().SingleAsync(d => d.Id == upload.DocumentId, Ct);
+        Assert.Equal((DocumentStatus.Completed, AiStatus.Completed, AiStatus.Completed), (completed.Status, completed.AiStatus, completed.EmbeddingStatus));
+    }
+
+    [Fact]
+    public async Task AModelThatAnswersTooSlowlyUsesUpAttemptsInsteadOfBlockingTheQueueForever()
+    {
+        await using var host = await TestHost.StartAsync(postgres, s => s.Ollama.RequestTimeoutSeconds = 10);
+        host.Ollama.ChatDelay = TimeSpan.FromMinutes(5);
+
+        var upload = await host.UploadAsync("Rechnung.txt", SampleDocuments.Invoice);
+        var executed = await host.DrainAsync();
+        Assert.Contains((JobType.Classify, JobOutcome.Retrying), executed);
+        Assert.Contains((JobType.Embed, JobOutcome.Succeeded), executed);
+
+        await using var db = await host.DbAsync();
+        var job = await db.Jobs.AsNoTracking().SingleAsync(j => j.DocumentId == upload.DocumentId && j.Type == JobType.Classify, Ct);
+        Assert.Equal((JobStatus.Pending, 1), (job.Status, job.Attempts));
+        Assert.Contains("nicht innerhalb von 10 Sekunden", job.LastError);
+        Assert.True(await host.Get<OllamaClient>().IsAvailableAsync(Ct));
+        var document = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == upload.DocumentId, Ct);
+        Assert.Equal(DocumentStatus.Searchable, document.Status);
+    }
+
+    [Fact]
+    public async Task ParallelChangesToTheDocumentDuringTheModelCallDoNotDiscardTheAiResult()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var upload = await host.UploadAsync("Rechnung.txt", SampleDocuments.Invoice);
+        // Wie im Betrieb: Embedding-Abgleich oder Benutzer ändern das Dokument, während das Sprachmodell noch rechnet.
+        host.Ollama.OnChat = _ => host.ExecuteAsync("UPDATE documents SET updated_at = now() WHERE id = @id", ("id", upload.DocumentId!.Value));
+
+        var executed = await host.DrainAsync();
+
+        Assert.Equal(JobOutcome.Succeeded, Assert.Single(executed, e => e.Type == JobType.Classify).Outcome);
+        Assert.Equal(1, host.Ollama.Count("api/chat"));
+        await using var db = await host.DbAsync();
+        Assert.Equal(1, await db.AiAnalyses.CountAsync(a => a.DocumentId == upload.DocumentId, Ct));
+        var document = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == upload.DocumentId, Ct);
+        Assert.Equal((AiStatus.Completed, 238.00m, DocumentStatus.Completed), (document.AiStatus, document.AmountGross, document.Status));
+    }
+
+    [Fact]
+    public async Task EmbeddingsOfPreviousModelsAreRemovedOnlyOnRequestAndTheActiveModelStays()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        await host.ImportAndProcessAsync("Rechnung Heizung.txt", SampleDocuments.Invoice);
+        var embeddings = host.Get<EmbeddingService>();
+        var active = await host.ScalarAsync<int>("SELECT id FROM embedding_models WHERE is_active");
+        var activeCount = await host.ScalarAsync<long>("SELECT count(*) FROM document_embeddings WHERE model_id = @m", ("m", active));
+        Assert.True(activeCount > 0);
+        Assert.Empty(await embeddings.ListInactiveModelsAsync(Ct));
+
+        // Früheres Modell nach einem Modellwechsel: eigene Embeddings samt eigenem HNSW-Index.
+        var old = await host.ScalarAsync<int>("INSERT INTO embedding_models (name, dimensions, is_active, created_at) VALUES ('altes-modell', @d, false, now()) RETURNING id",
+            ("d", StubOllama.Dimensions));
+        await host.ExecuteAsync($"CREATE INDEX ix_document_embeddings_hnsw_m{old} ON document_embeddings USING hnsw ((embedding::vector({StubOllama.Dimensions})) vector_cosine_ops) WHERE model_id = {old}");
+        await host.ExecuteAsync("INSERT INTO document_embeddings (chunk_id, document_id, model_id, embedding, created_at) SELECT chunk_id, document_id, @old, embedding, now() FROM document_embeddings WHERE model_id = @m",
+            ("old", old), ("m", active));
+
+        Assert.Equal([("altes-modell", activeCount)], await embeddings.ListInactiveModelsAsync(Ct));
+        Assert.Equal([("altes-modell", activeCount)], await embeddings.PurgeInactiveModelsAsync(Ct));
+
+        Assert.Equal(0, await host.ScalarAsync<long>("SELECT count(*) FROM document_embeddings WHERE model_id = @old", ("old", old)));
+        Assert.Equal(0, await host.ScalarAsync<long>("SELECT count(*) FROM pg_indexes WHERE indexname = @i", ("i", $"ix_document_embeddings_hnsw_m{old}")));
+        Assert.Equal(activeCount, await host.ScalarAsync<long>("SELECT count(*) FROM document_embeddings WHERE model_id = @m", ("m", active)));
+        Assert.Equal(1, await host.ScalarAsync<long>("SELECT count(*) FROM pg_indexes WHERE indexname = @i", ("i", $"ix_document_embeddings_hnsw_m{active}")));
+        Assert.Empty(await embeddings.PurgeInactiveModelsAsync(Ct));
+
+        var search = await host.Get<SearchService>().SearchAsync(new SearchRequest { Query = "Inspektion der Therme" }, Ct);
+        Assert.True(search.SemanticUsed);
+        Assert.NotEmpty(search.Hits);
+    }
+
+    [Fact]
+    public async Task AnEmbeddingModelReplacedUnderTheSameNameIsReRegisteredAndTheArchiveReEmbedded()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("Rechnung Heizung.txt", SampleDocuments.Invoice);
+        var old = await host.ScalarAsync<int>("SELECT id FROM embedding_models WHERE is_active");
+
+        // Gleicher Modellname, aber andere Vektorlänge (z. B. nach „ollama pull“ einer geänderten Version).
+        host.Ollama.EmbeddingLength = 32;
+        var search = await host.Get<SearchService>().SearchAsync(new SearchRequest { Query = "Wartung der Gasheizung" }, Ct);
+        Assert.False(search.SemanticUsed);
+        Assert.Equal(id, Assert.Single(search.Hits).Id);
+
+        await Assert.ThrowsAsync<DeferJobException>(() => host.Get<EmbeddingService>().EmbedDocumentAsync(id, true, null, Ct));
+        Assert.Equal(0, await host.ScalarAsync<long>("SELECT count(*) FROM embedding_models WHERE id = @old", ("old", old)));
+        Assert.Equal(0, await host.ScalarAsync<long>("SELECT count(*) FROM pg_indexes WHERE indexname = @i", ("i", $"ix_document_embeddings_hnsw_m{old}")));
+
+        Assert.Equal(1, await host.Get<EmbeddingService>().SynchronizeAsync(Ct));
+        await host.MakeDelayedJobsDueAsync();
+        Assert.Contains((JobType.Embed, JobOutcome.Succeeded), await host.DrainAsync());
+        Assert.Equal(32, await host.ScalarAsync<int>("SELECT dimensions FROM embedding_models WHERE is_active"));
+        search = await host.Get<SearchService>().SearchAsync(new SearchRequest { Query = "Inspektion der Therme" }, Ct);
+        Assert.True(search.SemanticUsed);
+        Assert.Equal(id, Assert.Single(search.Hits).Id);
+    }
+
+    [Fact]
+    public async Task AnUnreachableSourceGoesOfflineWithoutMarkingItsFilesMissing()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var root = Path.Combine(host.Get<FileStore>().Options.Sources, "nas");
+        Directory.CreateDirectory(root);
+        var file = Path.Combine(root, "stromvertrag.txt");
+        await File.WriteAllTextAsync(file, SampleDocuments.ElectricityContract, Ct);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(-1)); // fertig geschrieben, sonst wird der Import verschoben
+        var created = await host.Get<SourceManager>().CreateAsync(
+            new SourceInput("NAS", SourceKind.Reference, root, true, true, false, 60, false, InboxAfterImport.Keep, null, null), Ct);
+        Assert.True(created.Success, created.Error);
+        var sourceId = created.Id!.Value;
+        await host.DrainAsync();
+
+        // NAS nicht eingehängt bzw. Ordner umbenannt – weder der Dateiwächter (Teil-Scan) noch der Voll-Scan markiert etwas als fehlend.
+        Directory.Move(root, root + "-umbenannt");
+        var scanner = host.Get<SourceScanner>();
+        var partial = await scanner.ScanAsync(sourceId, false, ["stromvertrag.txt"], (_, _) => Task.CompletedTask, Ct);
+        var full = await scanner.ScanAsync(sourceId, true, null, (_, _) => Task.CompletedTask, Ct);
+
+        Assert.Equal("offline", partial.Warning);
+        Assert.Equal("offline", full.Warning);
+        await using (var db = await host.DbAsync())
+        {
+            Assert.Equal(SourceStatus.Offline, (await db.Sources.SingleAsync(s => s.Id == sourceId, Ct)).Status);
+            Assert.Equal(LocationStatus.Present, (await db.Locations.SingleAsync(l => l.SourceId == sourceId, Ct)).Status);
+            Assert.Equal(1, await db.Documents.CountAsync(d => d.DeletedAt == null, Ct));
+        }
+
+        Directory.Move(root + "-umbenannt", root);
+        var back = await scanner.ScanAsync(sourceId, true, null, (_, _) => Task.CompletedTask, Ct);
+
+        Assert.True(back.Completed);
+        Assert.Equal(0, back.New);
+        await using (var db = await host.DbAsync())
+            Assert.Equal(SourceStatus.Online, (await db.Sources.SingleAsync(s => s.Id == sourceId, Ct)).Status);
+    }
+}

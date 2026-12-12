@@ -1,0 +1,149 @@
+# LocalDMS – lokales KI-gestütztes Dokumentenmanagement
+#
+# Start:      docker compose up -d --build        (Konfiguration in .env – Vorlage: .env.example,
+#                                                   bequemer: ./scripts/install.sh erzeugt .env automatisch)
+# Status:     docker compose ps   |   ./scripts/healthcheck.sh
+# Logs:       docker compose logs -f web worker
+#
+# Diese Datei beschreibt den Standardbetrieb im Docker-Bridge-Netzwerk. Varianten werden per Override-Datei
+# zugeschaltet (Variable COMPOSE_FILE in .env, Trennzeichen „:“):
+#   docker-compose.hostnet.yml  Web/Worker im Host-Netzwerk – für Ollama, das auf dem Host nur an 127.0.0.1 lauscht
+#   docker-compose.ollama.yml   eigener Ollama-Container statt einer vorhandenen Ollama-Instanz
+#   docker-compose.gpu.yml      NVIDIA-GPU für den Ollama-Container (nur zusammen mit docker-compose.ollama.yml)
+#   docker-compose.selinux.yml  SELinux-Hosts (Fedora/RHEL): Quellordner lesen, ohne deren Labels zu verändern
+#   docker-compose.dev.yml      nur für die Entwicklung: PostgreSQL auf 127.0.0.1 veröffentlichen
+
+name: localdms
+
+x-dms-logging: &dms-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Gemeinsame Einstellungen für Web und Worker: ohne root, schreibgeschütztes Dateisystem, keine Zusatzrechte.
+x-dms-app: &dms-app
+  user: "${DMS_UID:-1000}:${DMS_GID:-1000}"
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  logging: *dms-logging
+
+x-dms-env: &dms-env
+  TZ: ${TZ:-Europe/Berlin}
+  ConnectionStrings__Dms: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-dms};Username=${POSTGRES_USER:-dms};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt – bitte .env anlegen (Vorlage .env.example oder ./scripts/install.sh)}"
+  Storage__DataRoot: /data
+  Storage__SourcesPath: /sources
+  Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+
+# Datenordner (beschreibbar) und Archivordner (nur lesen). Fehlende Ordner führen bewusst zu einem Fehler,
+# statt dass Docker leere, root-eigene Ordner anlegt.
+x-dms-volumes: &dms-volumes
+  - type: bind
+    source: ${DMS_DATA_DIR:-./data}
+    target: /data
+    bind:
+      create_host_path: false
+      selinux: z
+  - type: bind
+    source: ${DMS_SOURCES_DIR:-./sources}
+    target: /sources
+    read_only: true
+    bind:
+      create_host_path: false
+
+services:
+  postgres:
+    image: ${DMS_POSTGRES_IMAGE:-pgvector/pgvector:pg17}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      POSTGRES_DB: ${POSTGRES_DB:-dms}
+      POSTGRES_USER: ${POSTGRES_USER:-dms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt – bitte .env anlegen (Vorlage .env.example oder ./scripts/install.sh)}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DMS_PG_SHARED_BUFFERS:-256MB}
+      - -c
+      - maintenance_work_mem=${DMS_PG_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
+      - work_mem=16MB
+      - -c
+      - jit=off
+    shm_size: 256mb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Kein „ports:“ – die Datenbank ist nur im internen Docker-Netzwerk erreichbar.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    mem_limit: ${DMS_POSTGRES_MEMORY:-2g}
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    logging: *dms-logging
+
+  web:
+    <<: *dms-app
+    image: ${DMS_WEB_IMAGE:-localdms-web:latest}
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args:
+        SOURCE_REVISION: ${DMS_SOURCE_REVISION:-}
+    environment:
+      <<: *dms-env
+      ASPNETCORE_ENVIRONMENT: Production
+      Web__TrustForwardedHeaders: ${DMS_TRUST_FORWARDED_HEADERS:-false}
+      Web__TrustedProxies: ${DMS_TRUSTED_PROXIES:-}
+    ports:
+      - "${DMS_BIND_ADDRESS:-0.0.0.0}:${DMS_HTTP_PORT:-8080}:8080"
+    volumes: *dms-volumes
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: ${DMS_WEB_MEMORY:-1g}
+    pids_limit: 512
+    stop_grace_period: 20s
+
+  worker:
+    <<: *dms-app
+    image: ${DMS_WORKER_IMAGE:-localdms-worker:latest}
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+      args:
+        INSTALL_LIBREOFFICE: ${DMS_INSTALL_LIBREOFFICE:-true}
+        SOURCE_REVISION: ${DMS_SOURCE_REVISION:-}
+    environment:
+      <<: *dms-env
+      DOTNET_ENVIRONMENT: Production
+      # Stabiler Name: ein neu gestarteter Worker übernimmt sofort die unterbrochenen Jobs seines Vorgängers.
+      Worker__Name: ${DMS_WORKER_NAME:-worker}
+    volumes: *dms-volumes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Die Web-Anwendung führt die Datenbankmigrationen aus; der Worker wartet darauf.
+      web:
+        condition: service_started
+    mem_limit: ${DMS_WORKER_MEMORY:-4g}
+    cpus: ${DMS_WORKER_CPUS:-0}
+    pids_limit: 1024
+    # Zeit, um laufende Jobs sauber freizugeben; unterbrochene Jobs werden beim nächsten Start fortgesetzt.
+    stop_grace_period: 45s
+
+volumes:
+  pgdata:

@@ -1,0 +1,13 @@
+# NVIDIA-Messwerte für den Worker; unabhängig davon, ob Ollama auf dem Host oder im Container läuft.
+# Voraussetzung: NVIDIA-Treiber und NVIDIA Container Toolkit auf dem Docker-Host.
+services:
+  worker:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

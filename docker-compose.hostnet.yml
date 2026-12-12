@@ -1,0 +1,37 @@
+# LocalDMS – Override: Web und Worker im Host-Netzwerk.
+#
+# Wann? Wenn Ollama auf dem Docker-Host nur an 127.0.0.1 lauscht (Standard der Linux-Installation von Ollama).
+# Container im Bridge-Netzwerk erreichen eine solche Instanz nicht; im Host-Netzwerk ist sie unter 127.0.0.1 erreichbar.
+#
+# Aktivieren in .env:  COMPOSE_FILE=docker-compose.yml:docker-compose.hostnet.yml
+#
+# Auswirkungen:
+#   - Die Weboberfläche lauscht direkt auf DMS_BIND_ADDRESS:DMS_HTTP_PORT des Hosts (Standard 0.0.0.0:8080).
+#   - PostgreSQL bleibt im Docker-Netzwerk und wird nur auf 127.0.0.1:DMS_DB_HOST_PORT (Standard 54329) veröffentlicht,
+#     ist also von anderen Rechnern im Netz nicht erreichbar.
+#   - Alternative ohne Host-Netzwerk: Ollama mit OLLAMA_HOST=0.0.0.0 starten (dann aber per Firewall vor dem LAN schützen).
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${DMS_DB_HOST_PORT:-54329}:5432"
+
+  web:
+    network_mode: host
+    ports: !reset []
+    extra_hosts: !reset []
+    environment:
+      ConnectionStrings__Dms: "Host=127.0.0.1;Port=${DMS_DB_HOST_PORT:-54329};Database=${POSTGRES_DB:-dms};Username=${POSTGRES_USER:-dms};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}"
+      Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      ASPNETCORE_HTTP_PORTS: ""
+      ASPNETCORE_URLS: "http://${DMS_BIND_ADDRESS:-0.0.0.0}:${DMS_HTTP_PORT:-8080}"
+      # Im Host-Netz gehören auch die Heimnetz-Adressen zu den „eigenen“ Netzen – daher nur Proxys auf diesem Rechner.
+      Web__TrustedProxies: ${DMS_TRUSTED_PROXIES:-127.0.0.1,::1}
+      DMS_HEALTHCHECK_URL: "http://127.0.0.1:${DMS_HTTP_PORT:-8080}/health"
+
+  worker:
+    network_mode: host
+    extra_hosts: !reset []
+    environment:
+      ConnectionStrings__Dms: "Host=127.0.0.1;Port=${DMS_DB_HOST_PORT:-54329};Database=${POSTGRES_DB:-dms};Username=${POSTGRES_USER:-dms};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}"
+      Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
