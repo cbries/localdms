@@ -1,6 +1,6 @@
-# LocalDMS starten und nutzen
+# HomeDMS starten und nutzen
 
-Diese Anleitung führt von der Installation bis zum täglichen Betrieb. LocalDMS speichert Dokumente lokal; das
+Diese Anleitung führt von der Installation bis zum täglichen Betrieb. HomeDMS speichert Dokumente lokal; das
 optionale Ollama-Modell verarbeitet sie ebenfalls lokal. Für Wartung und Einstellungen benötigen Sie ein
 Administratorkonto.
 
@@ -16,7 +16,7 @@ funktionieren Import, Texterkennung und klassische Suche weiterhin.
 
 ## 2. Installieren und starten
 
-Wechseln Sie in den LocalDMS-Projektordner und starten Sie den Installer:
+Wechseln Sie in den HomeDMS-Projektordner und starten Sie den Installer:
 
 ```bash
 ./scripts/install.sh
@@ -59,12 +59,12 @@ Der Code wird nach der Einrichtung ungültig. Geben Sie ihn nicht weiter.
 ## 4. Ollama und KI-Modelle einrichten (optional)
 
 Öffnen Sie **Einstellungen → KI-Modelle** und prüfen Sie, ob Ollama verbunden ist. Modellzuweisungen stehen
-standardmäßig auf **Automatisch**; LocalDMS verwendet das erste verfügbare Modell aus den Präferenzlisten. Als
+standardmäßig auf **Automatisch**; HomeDMS verwendet das erste verfügbare Modell aus den Präferenzlisten. Als
 praktische Wahl empfiehlt der Installer `gemma4:e4b` für Klassifizierung und Assistent und `bge-m3` für Embeddings.
 Modelle werden erst nach Ihrer Bestätigung heruntergeladen.
 
 Die Ollama-Adresse und das Anfrage-Zeitlimit finden Sie unter **Einstellungen → Allgemein → Ollama-Verbindung**.
-Fehlt ein passendes Modell, zeigt LocalDMS „KI nicht erreichbar“ und versucht es später erneut. Ist Ollama nicht
+Fehlt ein passendes Modell, zeigt HomeDMS „KI nicht erreichbar“ und versucht es später erneut. Ist Ollama nicht
 erreichbar, warten KI-Jobs ohne Fehlversuche und werden nach Wiederherstellung der Verbindung fortgesetzt.
 
 ## 5. Dokumente hinzufügen
@@ -72,7 +72,7 @@ erreichbar, warten KI-Jobs ohne Fehlversuche und werden nach Wiederherstellung d
 Sie können Dokumente auf drei Wegen bereitstellen:
 
 1. **Archivordner:** Legen Sie Dateien in den bei der Einrichtung gewählten Quellordner. Referenzquellen werden
-   read-only verarbeitet; LocalDMS verändert die Originale dort nicht. Zusätzliche Quellen richten Sie in
+   read-only verarbeitet; HomeDMS verändert die Originale dort nicht. Zusätzliche Quellen richten Sie in
    **Einstellungen → Quellen** ein.
 2. **Eingangsordner:** Kopieren Sie Dateien nach `data/inbox`. Je nach Einstellung werden sie nach der Verarbeitung
    behalten oder in den verarbeiteten Eingangsordner verschoben.

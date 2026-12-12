@@ -1,10 +1,10 @@
-# LocalDMS Documentation
+# HomeDMS Documentation
 
 This documentation is split between existing German operational guides and concise English release documentation.
 
 ## Start here
 
-- [Project website](https://localdms.dev)
+- [HomeDMS project site](https://localdms.dev)
 - [Public overview](../README.md)
 - [Architecture](02-architecture.md)
 - [Installation](03-installation.md)

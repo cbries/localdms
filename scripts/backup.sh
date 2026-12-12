@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LocalDMS – Sicherung im laufenden Betrieb.
+# HomeDMS – Sicherung im laufenden Betrieb.
 # Datenbank als konsistenter Dump (pg_dump), Dateien per rsync. Unveränderte Dateien werden per Hardlink aus der
 # vorherigen Sicherung übernommen: jede Sicherung ist vollständig, belegt aber nur Platz für neue Dateien.
 set -euo pipefail
@@ -10,7 +10,7 @@ usage() {
   cat <<'EOF'
 Verwendung: ./scripts/backup.sh [Optionen]
 
-Sichert LocalDMS im laufenden Betrieb nach DMS_BACKUP_DIR (Standard ./backups/localdms-JJJJMMTT-HHMMSS).
+Sichert HomeDMS im laufenden Betrieb nach DMS_BACKUP_DIR (Standard ./backups/localdms-JJJJMMTT-HHMMSS).
 
 Gesichert werden: Datenbank (Metadaten, Korrekturen, Benutzer, Einstellungen, Suchindex), Originale, Eingang,
 Quarantäne, verarbeiteter Eingang sowie OCR-PDFs, Office-/E-Mail-Vorschauen und Vorschaubilder.
@@ -52,7 +52,7 @@ data_path="$(dms_abs_path "${DMS_DATA_DIR:-./data}")"
 sources_path="$(dms_abs_path "${DMS_SOURCES_DIR:-./sources}")"
 backup_root="$(dms_abs_path "${target:-${DMS_BACKUP_DIR:-./backups}}")"
 [[ -d "$data_path" ]] || die "Datenordner nicht gefunden: $data_path"
-dms_service_running postgres || die "Der Datenbank-Container läuft nicht – LocalDMS zuerst starten (docker compose up -d)."
+dms_service_running postgres || die "Der Datenbank-Container läuft nicht – HomeDMS zuerst starten (docker compose up -d)."
 
 dms_lock
 
@@ -205,7 +205,7 @@ areas_json="$(printf '"%s",' "${areas[@]}")"
 cat > "$work/manifest.json" <<EOF
 {
   "format": 1,
-  "application": "LocalDMS",
+  "application": "HomeDMS",
   "createdAt": "$started_at",
   "host": $(json_value "$host"),
   "essential": $([[ $essential -eq 1 ]] && echo true || echo false),

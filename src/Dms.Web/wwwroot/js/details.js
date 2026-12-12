@@ -314,7 +314,7 @@ function init(root) {
       for (const field of changed) field.dataset.original = field.value.trim();
       if (title) {
         $("[data-title]", root).textContent = title.value.trim();
-        document.title = `${title.value.trim()} · LocalDMS`;
+        document.title = `${title.value.trim()} · HomeDMS`;
       }
       updateDirty();
       const message = result?.ruleCreated ? "Gespeichert – Regel für diesen Absender angelegt." : "Gespeichert.";

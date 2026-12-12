@@ -2,8 +2,8 @@
 
 ## Überblick
 
-LocalDMS hat ein einziges Suchfeld für Suchbegriffe und Phrasen, Nummern wie IBAN oder Rechnungsnummer, Beträge,
-Datumsangaben, Filter wie `jahr:2024` und Umschreibungen in eigenen Worten. Für jede Anfrage führt LocalDMS bis zu fünf
+HomeDMS hat ein einziges Suchfeld für Suchbegriffe und Phrasen, Nummern wie IBAN oder Rechnungsnummer, Beträge,
+Datumsangaben, Filter wie `jahr:2024` und Umschreibungen in eigenen Worten. Für jede Anfrage führt HomeDMS bis zu fünf
 Teilsuchen in PostgreSQL aus und fasst sie zu einer Rangliste zusammen:
 
 - **Volltext** über den Text jeder Seite (deutsche Stammformen, unabhängig von Akzenten),
@@ -236,7 +236,7 @@ Prüfziffer, mit mehr als 2 Lesefehlern oder mit einem Buchstaben im (alphanumer
 IBAN bleibt unerkannt. Gemessen am Beispiel eines eingescannten Zahnarztbelegs: OCR las „IBAN DEO2 1203 0000 0000
 2020 51“, gespeichert und gefunden wird `DE02 1203 0000 0000 2020 51`.
 
-Auf der Anfrageseite entfernt LocalDMS Filterangaben und Anführungszeichen und sucht dann:
+Auf der Anfrageseite entfernt HomeDMS Filterangaben und Anführungszeichen und sucht dann:
 
 - die **ganze Eingabe**, wenn sie normalisiert mindestens 5 Zeichen und eine Ziffer hat, exakt und als „enthält“,
 - **Beträge** (`1.234,56`, `12,50`, `12.50`, `100€`, `12,50€`) als normalisierten Betrag,
@@ -271,7 +271,7 @@ Diese Teilsuche läuft nur im Modus „Intelligent“ und nur, wenn „Fehlertol
    Lexikonbegriffe, sortiert nach Ähnlichkeit und Häufigkeit. Zwei Kriterien sind möglich:
    - `similarity` mit der Schwelle „Ähnlichkeitsschwelle Fehlertoleranz“,
    - `word_similarity` (Operator `<%`): Das Suchwort steckt in einem längeren Begriff, etwa in einer
-     Wortzusammensetzung. Hierfür setzt LocalDMS `pg_trgm.word_similarity_threshold` auf die Schwelle plus 0,15
+     Wortzusammensetzung. Hierfür setzt HomeDMS `pg_trgm.word_similarity_threshold` auf die Schwelle plus 0,15
      (beim Standard 0,45 also 0,6), damit eine strengere Einstellung auch Wortteile strenger prüft.
 
    Beide Werte gelten nur für die laufende Transaktion (`set_config(…, true)`) und werden auf 0,1–0,95 begrenzt
@@ -330,7 +330,7 @@ Schreibweise“ und zeigt „Meinten Sie: gasheizung?“.
 | andere, z. B. `bge-m3` | – | – |
 
 **Modellwechsel.** Das Embedding-Modell legen Sie unter „Einstellungen“ → „KI-Modelle“ → „Modellauswahl“ in der Zeile
-„Embeddings“ fest. Beim ersten Einsatz eines Modells registriert LocalDMS es, ermittelt die Dimension über einen
+„Embeddings“ fest. Beim ersten Einsatz eines Modells registriert HomeDMS es, ermittelt die Dimension über einen
 Testaufruf, legt den HNSW-Index an und setzt das Modell sofort aktiv. Dokumente ohne Embeddings des neuen Modells
 fehlen in der Bedeutungssuche, bis die Neuberechnung im Hintergrund fertig ist. Den Stand zeigt die Modellseite als
 „Aktuell: X von Y Dokumenten eingebettet (Modell).“
@@ -366,7 +366,7 @@ Rang 3 in „Bedeutung“ ergibt 1/61 + 0,8/63 ≈ 0,0291; nur Rang 1 in „Kenn
 mehrere Teilsuchen finden, stehen also oben. Ein Kennungstreffer schlägt einen einzelnen Volltexttreffer auf gleichem
 Rang. Bedeutungstreffer ergänzen die Liste, verdrängen Dokumente mit den gesuchten Wörtern aber selten.
 
-**Ausschlüsse.** Nach der Fusion entfernt LocalDMS jeden Kandidaten, den der ausgeschlossene Begriff selbst exakt
+**Ausschlüsse.** Nach der Fusion entfernt HomeDMS jeden Kandidaten, den der ausgeschlossene Begriff selbst exakt
 finden würde – und nur diesen ([`SearchService.ExcludedAsync`](../src/Dms.Infrastructure/Search/SearchService.cs)):
 
 - im Volltext von Dokumentvektor oder einer Seite als Wort, Phrase oder Präfix (`TsQueryBuilder.BuildAny`, die
@@ -390,7 +390,7 @@ Musterstadt“ lässt `Musterstadt -Strom` nur die Rechnung übrig, `Musterstadt
 Zur Auswahl stehen „Relevanz“ (ohne Suchbegriff als „Neueste zuerst“ beschriftet), „Dokumentdatum ↓“,
 „Dokumentdatum ↑“, „Zuletzt importiert“ und „Titel A–Z“.
 
-- **Mit Suchbegriff** sortiert und blättert LocalDMS im Speicher über alle fusionierten Kandidaten. „Relevanz“ ordnet
+- **Mit Suchbegriff** sortiert und blättert HomeDMS im Speicher über alle fusionierten Kandidaten. „Relevanz“ ordnet
   nach Punkten, bei Gleichstand nach Dokumentdatum. Bei Datumssortierung stehen Dokumente ohne Datum am Ende; bei
   Gleichstand entscheiden die Punkte.
 - **Ohne Suchbegriff** (leeres Feld oder nur Filter) blättert die Datenbank direkt, standardmäßig nach dem neuesten
@@ -585,7 +585,7 @@ vorgeben, siehe [Konfiguration](05-configuration.md).
 | `SemanticMinSimilarity` | `0.4` | „Mindestähnlichkeit semantischer Treffer“ | 0–100 % | Untergrenze der Bedeutungssuche (8.9) |
 | `SemanticTimeoutSeconds` | `6` | „Wartezeit auf semantische Suche“ | 1–60 Sekunden | Dauert die Bedeutungssuche länger, erscheinen nur Treffer aus Volltext, Titel/Metadaten, Kennungen und Fehlertoleranz. |
 
-Ändern Sie Abschnittsgröße oder Überlappung, zerlegt LocalDMS alle Dokumente im Hintergrund neu und bettet sie neu ein.
+Ändern Sie Abschnittsgröße oder Überlappung, zerlegt HomeDMS alle Dokumente im Hintergrund neu und bettet sie neu ein.
 Die Oberfläche lehnt eine Überlappung über der halben Abschnittsgröße ab („Die Überlappung darf höchstens die Hälfte
 der Abschnittsgröße betragen.“).
 

@@ -19,6 +19,6 @@ investigate and coordinate a fix before public disclosure.
 
 ## Deployment note
 
-LocalDMS is intended for a trusted local network. The default Compose configuration uses HTTP and publishes the web
+HomeDMS is intended for a trusted local network. The default Compose configuration uses HTTP and publishes the web
 service on all host interfaces; it is not intended for direct, unprotected Internet exposure. Use a VPN for remote
 access or a properly configured TLS reverse proxy.

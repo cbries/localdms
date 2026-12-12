@@ -17,7 +17,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      placeholder: OS, Docker/Compose version, CPU, GPU, LocalDMS commit, Ollama/model if relevant
+      placeholder: OS, Docker/Compose version, CPU, GPU, HomeDMS commit, Ollama/model if relevant
     validations:
       required: true
   - type: textarea

@@ -1,4 +1,4 @@
-# LocalDMS – Override: eigener Ollama-Container.
+# HomeDMS – Override: eigener Ollama-Container.
 #
 # Für Hosts ohne vorhandene Ollama-Installation. Die Modelle liegen im Docker-Volume „localdms_ollama“
 # und lassen sich bequem in der Weboberfläche laden (Einstellungen → KI-Modelle → „Herunterladen“).
@@ -13,8 +13,8 @@ services:
   ollama:
     image: ${DMS_OLLAMA_IMAGE:-ollama/ollama:latest}
     restart: unless-stopped
-    # Wie lange ein Modell geladen bleibt, bestimmt LocalDMS je Anfrage (Einstellungen → Allgemein → Ollama-Verbindung →
-    # „Modell im Speicher halten“); ein OLLAMA_KEEP_ALIVE hier hätte für LocalDMS keine Wirkung und ist deshalb nicht gesetzt.
+    # Wie lange ein Modell geladen bleibt, bestimmt HomeDMS je Anfrage (Einstellungen → Allgemein → Ollama-Verbindung →
+    # „Modell im Speicher halten“); ein OLLAMA_KEEP_ALIVE hier hätte für HomeDMS keine Wirkung und ist deshalb nicht gesetzt.
     environment:
       TZ: ${TZ:-Europe/Berlin}
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}

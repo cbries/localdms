@@ -2,7 +2,7 @@
 
 ## Einsatzgrenzen
 
-LocalDMS ist für den privaten Betrieb im Heimnetz ausgelegt, nicht als direkt ins Internet veröffentlichter Dienst.
+HomeDMS ist für den privaten Betrieb im Heimnetz ausgelegt, nicht als direkt ins Internet veröffentlichter Dienst.
 Geben Sie den Web-Port nicht ungefiltert frei. Für Fernzugriff verwenden Sie ein VPN; für HTTPS im Heimnetz einen
 Reverse Proxy mit explizit konfigurierten vertrauenswürdigen Proxy-Adressen.
 

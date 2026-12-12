@@ -2,7 +2,7 @@
 
 ## Development-time AI use
 
-The original implementation of LocalDMS was created with substantial assistance from GitHub Copilot and AI coding
+The original implementation of HomeDMS was created with substantial assistance from GitHub Copilot and AI coding
 agents using Fusion. The author estimates that approximately 99% of the implementation was AI-generated. This estimate
 is not based on automated authorship measurement and does not represent a quality or test-coverage percentage.
 
@@ -20,7 +20,7 @@ hallucinated dependencies or configuration remain possible.
 
 ## Runtime AI use
 
-LocalDMS can use an Ollama-compatible inference endpoint for classification, metadata suggestions, embeddings, and
+HomeDMS can use an Ollama-compatible inference endpoint for classification, metadata suggestions, embeddings, and
 document assistance. Ollama may run locally, in Docker, or on a trusted machine on the network. Runtime document
 processing is not a cloud service unless the user explicitly configures a remote endpoint.
 

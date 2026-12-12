@@ -283,7 +283,7 @@ public static partial class DmsApi
                     .Append(e.Category).Append(": ").AppendLine(e.Message);
                 if (!string.IsNullOrEmpty(e.Exception)) builder.AppendLine(e.Exception);
             }
-            var fileName = $"localdms-log-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.log";
+            var fileName = $"homedms-log-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.log";
             return Results.File(Encoding.UTF8.GetBytes(builder.ToString()), "text/plain; charset=utf-8", fileName);
         }).RequireAuthorization(Roles.EditorsPolicy);
     }

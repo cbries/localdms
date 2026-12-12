@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LocalDMS – Aktualisierung: Sicherung, neue Images bauen, Container ersetzen, Zustand prüfen.
+# HomeDMS – Aktualisierung: Sicherung, neue Images bauen, Container ersetzen, Zustand prüfen.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -8,12 +8,12 @@ usage() {
   cat <<'EOF'
 Verwendung: ./scripts/update.sh [Optionen]
 
-Aktualisiert LocalDMS auf den Stand dieses Ordners (bzw. mit --pull auf den neuesten Stand aus Git):
+Aktualisiert HomeDMS auf den Stand dieses Ordners (bzw. mit --pull auf den neuesten Stand aus Git):
   1. Sicherung (scripts/backup.sh)
   2. optional git pull
   3. Images neu bauen (inkl. aktueller Basis-Images mit Sicherheitsupdates) und PostgreSQL-/Ollama-Images aktualisieren
   4. Container ersetzen – Datenbankmigrationen laufen beim Start automatisch
-  5. Zustand prüfen und alte LocalDMS-Images entfernen
+  5. Zustand prüfen und alte HomeDMS-Images entfernen
 
 Optionen:
   --pull          Vorher den neuesten Stand per „git pull --ff-only“ holen
@@ -62,10 +62,12 @@ dms_compose up -d --remove-orphans
 step "Zustand prüfen"
 health=0
 "$DMS_ROOT/scripts/healthcheck.sh" --wait 600 || health=$?
-(( health < 2 )) || die "Nach der Aktualisierung läuft LocalDMS nicht vollständig. Logs: docker compose logs web worker
+(( health < 2 )) || die "Nach der Aktualisierung läuft HomeDMS nicht vollständig. Logs: docker compose logs web worker
    Zurück zum vorherigen Stand: git checkout <vorherige Version> && ./scripts/update.sh --no-backup
    (bei Datenbankproblemen zusätzlich: ./scripts/restore.sh backups/latest)"
 
 step "Aufräumen"
+docker image prune -f --filter "label=org.opencontainers.image.vendor=HomeDMS" >/dev/null || true
+# Images aus früheren Releases tragen noch das alte Vendor-Label.
 docker image prune -f --filter "label=org.opencontainers.image.vendor=LocalDMS" >/dev/null || true
 ok "Aktualisierung abgeschlossen."

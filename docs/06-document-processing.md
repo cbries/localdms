@@ -1,6 +1,6 @@
 # Dokumentverarbeitung
 
-Dieses Kapitel beschreibt, wie LocalDMS Dateien erfasst und importiert, wie daraus Text und OCR entstehen und wie der Suchindex aufgebaut wird. Außerdem erfahren Sie, wie die KI-Schritte angestoßen werden und wie Sie die Verarbeitung überwachen und steuern. Die eigentliche Arbeit erledigt der Worker-Dienst ([`Dms.Worker`](../src/Dms.Worker/)). Die Web-Anwendung stellt nur Jobs ein, nimmt Uploads entgegen und zeigt den Fortschritt an.
+Dieses Kapitel beschreibt, wie HomeDMS Dateien erfasst und importiert, wie daraus Text und OCR entstehen und wie der Suchindex aufgebaut wird. Außerdem erfahren Sie, wie die KI-Schritte angestoßen werden und wie Sie die Verarbeitung überwachen und steuern. Die eigentliche Arbeit erledigt der Worker-Dienst ([`Dms.Worker`](../src/Dms.Worker/)). Die Web-Anwendung stellt nur Jobs ein, nimmt Uploads entgegen und zeigt den Fortschritt an.
 
 ## Überblick
 
@@ -47,7 +47,7 @@ Sobald ein Dokument den Status „Durchsuchbar“ hat, finden Sie es über die V
 | `Inbox` | „Eingangsordner“ | Für neue Dokumente, z. B. vom Scanner. Jede Datei wird als verwaltete Kopie nach `originals/` übernommen. |
 | `Managed` | „Verwaltet (Uploads)“ | Interner Speicher für Browser-Uploads. Er wird nicht gescannt und lässt sich weder anlegen noch bearbeiten. |
 
-Quellen verwalten Sie als Administrator unter **Einstellungen → Quellen**. Im Editor wählen Sie zwischen „Archiv“ („Nur lesen, Dateien bleiben am Ort“) und „Eingang“ („Neue Dokumente, z. B. vom Scanner“). Beim ersten Start legt LocalDMS zwei Systemquellen an ([`DbInitializer.cs`](../src/Dms.Infrastructure/Data/DbInitializer.cs)):
+Quellen verwalten Sie als Administrator unter **Einstellungen → Quellen**. Im Editor wählen Sie zwischen „Archiv“ („Nur lesen, Dateien bleiben am Ort“) und „Eingang“ („Neue Dokumente, z. B. vom Scanner“). Beim ersten Start legt HomeDMS zwei Systemquellen an ([`DbInitializer.cs`](../src/Dms.Infrastructure/Data/DbInitializer.cs)):
 
 - „Uploads“ (`Managed`) für Browser-Uploads;
 - „Eingang“ (`Inbox`) mit dem Ordner `/data/inbox`. Unterordner werden einbezogen, der Ordner wird live überwacht und alle 5 Minuten gescannt, die Dateien bleiben nach dem Import liegen.
@@ -63,7 +63,7 @@ Eine Quelle darf nur innerhalb freigegebener Verzeichnisse liegen ([`StorageOpti
 
 `docker-compose.yml` setzt `Storage__SourcesPath=/sources`. Dorthin wird der Host-Ordner `DMS_SOURCES_DIR` (Standard `./sources`) **schreibgeschützt** eingebunden. Wie Sie weitere Ordner einbinden, steht in [Docker-Betrieb](04-docker-deployment.md) und [Konfiguration](05-configuration.md).
 
-Beim Speichern einer Quelle prüft LocalDMS ([`SourceManager.cs`](../src/Dms.Infrastructure/Processing/SourceManager.cs)):
+Beim Speichern einer Quelle prüft HomeDMS ([`SourceManager.cs`](../src/Dms.Infrastructure/Processing/SourceManager.cs)):
 
 - Der Ordner muss existieren.
 - Er darf kein internes Datenverzeichnis des DMS sein.
@@ -136,7 +136,7 @@ Drei Mechanismen lösen Scans aus:
 
 - Ist der Quellordner nicht erreichbar, erhält die Quelle den Status „Offline“. Es wird nichts als fehlend markiert, und der Scan wird alle 5 Minuten wiederholt.
 - Bricht ein Scan mit einem Ein-/Ausgabefehler ab, gilt er als unvollständig (Quellstatus „Fehler“). Auch dann wird nichts als fehlend markiert.
-- Nach einem vollständigen Scan markiert LocalDMS höchstens max(50; 30 % der vorhandenen Dateien) Dateien als fehlend ([`MissingFilePolicy.cs`](../src/Dms.Core/Scanning/MissingFilePolicy.cs)). Fehlen mehr, bleibt alles unverändert. Die Quelle erhält dann den Status „Warnung“ mit dem Hinweis „… Aus Sicherheitsgründen wurden sie nicht als fehlend markiert – bitte prüfen, ob die Quelle vollständig verfügbar ist.“
+- Nach einem vollständigen Scan markiert HomeDMS höchstens max(50; 30 % der vorhandenen Dateien) Dateien als fehlend ([`MissingFilePolicy.cs`](../src/Dms.Core/Scanning/MissingFilePolicy.cs)). Fehlen mehr, bleibt alles unverändert. Die Quelle erhält dann den Status „Warnung“ mit dem Hinweis „… Aus Sicherheitsgründen wurden sie nicht als fehlend markiert – bitte prüfen, ob die Quelle vollständig verfügbar ist.“
 - Löschungen, die die Live-Überwachung meldet, werden nach einer direkten Existenzprüfung sofort als fehlend markiert.
 
 **Fundorte:** Ein Dokument kann an mehreren Orten liegen. Im Dokumentdetail zeigt der Reiter „Verlauf“ unter „Fundorte“ jeden Ort mit „vorhanden“ oder „fehlt“, „zuletzt gesehen …“ und gegebenenfalls „fehlt seit …“. Taucht eine fehlende Datei unverändert wieder auf, gilt sie wieder als vorhanden. Ein fehlender Fundort löscht kein Dokument: Es bleibt mit Text und Metadaten erhalten.
@@ -164,7 +164,7 @@ Der Import ([`DocumentImporter.cs`](../src/Dms.Infrastructure/Processing/Documen
 6. **Verwaltete Kopie:** Bei Eingangsquellen, bei Archivquellen mit „Sicherheitskopie im DMS ablegen“ und bei Uploads wird die Datei nach `originals/` kopiert: zuerst in eine temporäre Datei, dann mit Prüfsummenkontrolle an ihren Platz. Identischer Inhalt wird nur einmal gespeichert.
 7. **Eingang mit „In den Ordner „processed“ verschieben“:** Nach dem Import wird die Datei nach `processed/{yyyy-MM}/{relativer Pfad}` verschoben. Vorhandene Dateien werden nie überschrieben; bei Namensgleichheit wird „ (1)“, „ (2)“ … angehängt. Dateien mit ungültiger Signatur kommen in diesem Modus stattdessen nach `quarantine/{yyyy-MM}/…`, ebenso Dateien, die erst beim Import das Größenlimit überschreiten. In der Einstellung „Datei liegen lassen“ bleiben auch solche Dateien im Eingangsordner.
 
-Dateien in Archivquellen verändert, verschiebt oder löscht LocalDMS nie. Für die Verarbeitung verwendet LocalDMS bevorzugt die verwaltete Kopie, sonst den zuletzt gesehenen vorhandenen Fundort mit passender Dateigröße. Ist kein Original erreichbar und liegt die Quelle offline, wartet die Textextraktion 15 Minuten und versucht es dann erneut. Andernfalls schlägt sie mit „Die Originaldatei ist nicht mehr erreichbar …“ fehl.
+Dateien in Archivquellen verändert, verschiebt oder löscht HomeDMS nie. Für die Verarbeitung verwendet HomeDMS bevorzugt die verwaltete Kopie, sonst den zuletzt gesehenen vorhandenen Fundort mit passender Dateigröße. Ist kein Original erreichbar und liegt die Quelle offline, wartet die Textextraktion 15 Minuten und versucht es dann erneut. Andernfalls schlägt sie mit „Die Originaldatei ist nicht mehr erreichbar …“ fehl.
 
 ## Unterstützte Formate
 
@@ -208,7 +208,7 @@ Bereits importierte Dokumente werden nach einer Änderung dieser Prüflogik auto
 | „Immer – vorhandenen Text neu erkennen“ (`Always`) | OCR für alle Seiten |
 | „Nie – nur vorhandene Textebenen nutzen“ (`Never`) | Keine OCR |
 
-„OCR wiederholen“ am Dokument erkennt alle Seiten neu, sofern OCR aktiv ist und nicht auf „Nie“ steht. Den OCR-Text übernimmt LocalDMS für eine Seite nur, wenn er besser ist als die vorhandene Textebene: eine höhere Qualitätsstufe oder, bei gleicher Stufe, mehr als 1,2-mal so viele Wörter. Bei vollständiger Neuerkennung wird er immer übernommen.
+„OCR wiederholen“ am Dokument erkennt alle Seiten neu, sofern OCR aktiv ist und nicht auf „Nie“ steht. Den OCR-Text übernimmt HomeDMS für eine Seite nur, wenn er besser ist als die vorhandene Textebene: eine höhere Qualitätsstufe oder, bei gleicher Stufe, mehr als 1,2-mal so viele Wörter. Bei vollständiger Neuerkennung wird er immer übernommen.
 
 | OCR-Status | Anzeige | Bedeutung |
 |---|---|---|
@@ -221,7 +221,7 @@ Bereits importierte Dokumente werden nach einer Änderung dieser Prüflogik auto
 
 ### OCRmyPDF und Tesseract
 
-Für PDFs und die Bildformate JPEG, PNG und TIFF verwendet LocalDMS **OCRmyPDF** mit diesen Optionen:
+Für PDFs und die Bildformate JPEG, PNG und TIFF verwendet HomeDMS **OCRmyPDF** mit diesen Optionen:
 
 - `-l <Sprachen>`, `--output-type pdf`, `--jobs <Threads>`;
 - `--rotate-pages`, wenn „Seiten automatisch drehen“ aktiv ist und Tesseract-OSD installiert ist;
@@ -231,12 +231,12 @@ Für PDFs und die Bildformate JPEG, PNG und TIFF verwendet LocalDMS **OCRmyPDF**
 - Seitenauswahl: Bei vollständiger Neuerkennung („Immer“, „OCR wiederholen“, Reparatur beschädigter PDFs) `--force-ocr` für alle Seiten. Sonst werden die Zielseiten mit `--pages` (z. B. `1,3-5`) ausgewählt, sofern es nicht alle Seiten sind und die installierte Version die Option kennt. Hat mindestens eine Zielseite schon (schlechten) Text, kommt `--force-ocr` zum Einsatz, sonst `--skip-text`;
 - bei Fotos ohne brauchbare DPI-Angabe ein zweiter Versuch mit `--image-dpi 300`.
 
-Exit-Code 6 bedeutet „Das PDF enthält bereits Text.“ (OCR nicht nötig). Exit-Code 8 bedeutet ein verschlüsseltes PDF: Das ist ein dauerhafter Fehler. Bei anderen Fehlern weicht LocalDMS auf **Tesseract** aus:
+Exit-Code 6 bedeutet „Das PDF enthält bereits Text.“ (OCR nicht nötig). Exit-Code 8 bedeutet ein verschlüsseltes PDF: Das ist ein dauerhafter Fehler. Bei anderen Fehlern weicht HomeDMS auf **Tesseract** aus:
 
 - PDFs: Jede Zielseite wird mit `pdftoppm` in 300 dpi gerastert und mit Tesseract erkannt (`--psm 1` mit OSD, sonst `--psm 3`). Fehlen einzelne Seiten, ist der Status „teilweise“. In diesem Fall entsteht kein durchsuchbares PDF, nur der Text wird übernommen.
 - Bilder: Tesseract erzeugt PDF und TSV. Die Erkennungssicherheit wird aus der TSV-Ausgabe gelesen.
 
-**Sprachen:** „Sprachen“ (Standard `deu+eng`) wird an `+`, `,` und Leerzeichen getrennt. Verwendet werden nur installierte Sprachpakete; fehlende meldet der Worker als Warnung „OCR-Sprachpakete fehlen“. Ist keine der gewünschten Sprachen installiert, nimmt LocalDMS Englisch (`eng`) bzw. das erste installierte Sprachpaket. Das Worker-Image enthält `deu`, `eng` und `osd` ([`worker.Dockerfile`](../docker/worker.Dockerfile)). Ist Tesseract nicht installiert, endet OCR mit „Tesseract ist nicht installiert – OCR nicht möglich.“
+**Sprachen:** „Sprachen“ (Standard `deu+eng`) wird an `+`, `,` und Leerzeichen getrennt. Verwendet werden nur installierte Sprachpakete; fehlende meldet der Worker als Warnung „OCR-Sprachpakete fehlen“. Ist keine der gewünschten Sprachen installiert, nimmt HomeDMS Englisch (`eng`) bzw. das erste installierte Sprachpaket. Das Worker-Image enthält `deu`, `eng` und `osd` ([`worker.Dockerfile`](../docker/worker.Dockerfile)). Ist Tesseract nicht installiert, endet OCR mit „Tesseract ist nicht installiert – OCR nicht möglich.“
 
 **Threads und Zeitlimits:**
 
@@ -247,16 +247,16 @@ Exit-Code 6 bedeutet „Das PDF enthält bereits Text.“ (OCR nicht nötig). Ex
 
 ### LibreOffice, Verschlüsselung und beschädigte Dateien
 
-- **LibreOffice** (headless, Zeitlimit 3 Minuten) wandelt Office-Dateien in eine PDF-Fassung um (`preview.pdf`), wenn „Office-Dokumente für die Vorschau in PDF umwandeln“ aktiv ist. Bei DOCX und ODT übernimmt LocalDMS die Seitenaufteilung aus dieser PDF, wenn sie mindestens 80 % des extrahierten Textes enthält. Für `.doc`, `.xls`, `.ppt` und `.rtf` ist LibreOffice zwingend; ohne LibreOffice schlagen diese Dateien fehl. Im Worker-Image wird es standardmäßig installiert (Build-Argument `INSTALL_LIBREOFFICE`, in Compose `DMS_INSTALL_LIBREOFFICE`, Standard `true`).
+- **LibreOffice** (headless, Zeitlimit 3 Minuten) wandelt Office-Dateien in eine PDF-Fassung um (`preview.pdf`), wenn „Office-Dokumente für die Vorschau in PDF umwandeln“ aktiv ist. Bei DOCX und ODT übernimmt HomeDMS die Seitenaufteilung aus dieser PDF, wenn sie mindestens 80 % des extrahierten Textes enthält. Für `.doc`, `.xls`, `.ppt` und `.rtf` ist LibreOffice zwingend; ohne LibreOffice schlagen diese Dateien fehl. Im Worker-Image wird es standardmäßig installiert (Build-Argument `INSTALL_LIBREOFFICE`, in Compose `DMS_INSTALL_LIBREOFFICE`, Standard `true`).
 - **Kennwortgeschützte PDF- und OpenDocument-Dateien** führen zu einem dauerhaften Fehler (z. B. „Das PDF ist passwortgeschützt und kann nicht gelesen werden.“). Ein erneuter Versuch hilft hier nicht.
-- **Beschädigte PDFs:** Ist OCR aktiv und nicht auf „Nie“ gestellt, versucht LocalDMS eine Reparatur, indem OCRmyPDF das Dokument vollständig neu erzeugt. Einzelne unlesbare Seiten gelten als leer, werden vermerkt und kommen damit für OCR infrage. Beschädigte Office-, OpenDocument- und E-Mail-Dateien führen zu einem dauerhaften Fehler.
+- **Beschädigte PDFs:** Ist OCR aktiv und nicht auf „Nie“ gestellt, versucht HomeDMS eine Reparatur, indem OCRmyPDF das Dokument vollständig neu erzeugt. Einzelne unlesbare Seiten gelten als leer, werden vermerkt und kommen damit für OCR infrage. Beschädigte Office-, OpenDocument- und E-Mail-Dateien führen zu einem dauerhaften Fehler.
 - **Kein Text:** Enthält ein Dokument nach allen Versuchen keinen Text, bleibt es mit dem Hinweis „Das Dokument enthält keinen erkennbaren Text.“ sichtbar und über Dateiname und Pfad auffindbar. Ist dabei die OCR fehlgeschlagen, erhält es stattdessen den Status „Fehler“ mit der Meldung der OCR. KI-Analyse und Embeddings werden in beiden Fällen übersprungen.
 
-Ein Dokumentdatum wird nur gesetzt, wenn noch keines vorhanden ist. Dazu sucht LocalDMS auf den ersten beiden Seiten nach einem eindeutigen Datum; bei E-Mails wird sonst das Sendedatum verwendet. Gesperrte (manuell gesetzte) Felder bleiben unberührt.
+Ein Dokumentdatum wird nur gesetzt, wenn noch keines vorhanden ist. Dazu sucht HomeDMS auf den ersten beiden Seiten nach einem eindeutigen Datum; bei E-Mails wird sonst das Sendedatum verwendet. Gesperrte (manuell gesetzte) Felder bleiben unberührt.
 
 ## Suchindex, Vorschaubild und KI-Schritte
 
-- **Suchindex** ([`DocumentIndexer.cs`](../src/Dms.Infrastructure/Processing/DocumentIndexer.cs)): Am Ende der Textextraktion speichert LocalDMS die Seiten, zerlegt den Text in überlappende Abschnitte (Chunks) und sammelt Kennungen wie IBANs, Rechnungs-, Vertrags-, Kunden- und Steuernummern, E-Mail-Adressen, Beträge und Datumsangaben (höchstens 2000 je Dokument). Eine IBAN mit typischem OCR-Lesefehler wird nur an sicheren Ziffernpositionen, mit höchstens zwei Korrekturen und gültiger Prüfsumme repariert; der ursprüngliche Seitentext bleibt unverändert. Außerdem erkennt LocalDMS die Sprache (Deutsch oder Englisch) und baut den gewichteten Volltextindex auf. Danach ist das Dokument „Durchsuchbar“. Details stehen in [Sucharchitektur](08-search-architecture.md).
+- **Suchindex** ([`DocumentIndexer.cs`](../src/Dms.Infrastructure/Processing/DocumentIndexer.cs)): Am Ende der Textextraktion speichert HomeDMS die Seiten, zerlegt den Text in überlappende Abschnitte (Chunks) und sammelt Kennungen wie IBANs, Rechnungs-, Vertrags-, Kunden- und Steuernummern, E-Mail-Adressen, Beträge und Datumsangaben (höchstens 2000 je Dokument). Eine IBAN mit typischem OCR-Lesefehler wird nur an sicheren Ziffernpositionen, mit höchstens zwei Korrekturen und gültiger Prüfsumme repariert; der ursprüngliche Seitentext bleibt unverändert. Außerdem erkennt HomeDMS die Sprache (Deutsch oder Englisch) und baut den gewichteten Volltextindex auf. Danach ist das Dokument „Durchsuchbar“. Details stehen in [Sucharchitektur](08-search-architecture.md).
 - **Vorschaubild** (Spur `Io`): Die erste Seite wird als PNG mit 480 Pixeln gerendert (`pdftoppm`). Quelle ist das OCR-PDF, sonst die PDF-Fassung, sonst das Original-PDF. Ohne PDF zeigt die Oberfläche ein Formatsymbol bzw. das Bild selbst. Schlägt das Rendern fehl, wird nur der Schritt als Fehler markiert; das Dokument bleibt davon unberührt.
 - **KI-Analyse und Embeddings** (Spur `Ai`, [`ClassificationService.cs`](../src/Dms.Infrastructure/Ai/ClassificationService.cs), [`EmbeddingService.cs`](../src/Dms.Infrastructure/Ai/EmbeddingService.cs)): Beide laufen nur, wenn die KI aktiviert ist. Embeddings werden mit etwas niedrigerer Priorität eingeplant als die KI-Analyse.
   - Ist Ollama bereits beim Abholen nicht erreichbar, ruht die KI-Spur; die Jobs bleiben wartend und verbrauchen keine Versuche. Fällt Ollama während eines Jobs aus, wird er ohne Fehlversuch um 2 Minuten verschoben.
@@ -398,7 +398,7 @@ Stufe und Quelle merkt sich der Browser.
 - **Auto-Scroll:** ein- und ausschalten mit <kbd>Leertaste</kbd> im Protokoll; <kbd>Ende</kbd> springt ans Ende.
 - **„Ältere“:** lädt 500 weitere Zeilen.
 - **Kopieren:** kopiert die sichtbaren Zeilen.
-- **Download:** lädt das gefilterte Protokoll als `localdms-log-yyyyMMdd-HHmmss.log` herunter, höchstens 50.000 Zeilen.
+- **Download:** lädt das gefilterte Protokoll als `homedms-log-yyyyMMdd-HHmmss.log` herunter, höchstens 50.000 Zeilen.
 - **Leeren:** leert die Anzeige.
 
 Die Anzeige behält höchstens 5000 Zeilen, ohne Auto-Scroll bis zu 20.000. Ausnahmen lassen sich je Zeile aufklappen. Tastenkürzel auf der Seite: <kbd>l</kbd> springt zum Live-Protokoll, <kbd>r</kbd> aktualisiert die Jobliste.
@@ -408,7 +408,7 @@ Die Anzeige behält höchstens 5000 Zeilen, ohne Auto-Scroll bis zu 20.000. Ausn
 - Die Seite empfängt Status und Protokoll per Server-Sent Events über `/api/monitor/stream?topics=status,logs`. Der Server sendet alle 20 Sekunden ein Lebenszeichen und Status-Schnappschüsse alle 3 Sekunden, nach Änderungen schon nach 1 Sekunde.
 - Nach einer Unterbrechung liefert er bis zu 1000 verpasste Zeilen nach.
 - Bleiben Statusmeldungen 15 Sekunden aus, fragt die Seite `/api/monitor/status` direkt ab. Neue Verbindungsversuche erfolgen mit wachsendem Abstand von 3 bis 60 Sekunden.
-- Die Protokollzeilen landen in der Tabelle `processing_events` ([`DbLoggerProvider.cs`](../src/Dms.Infrastructure/Logging/DbLoggerProvider.cs)). LocalDMS-Kategorien (`Dms.*`), Werkzeugausgaben (`tool:*`) und Lifecycle-Meldungen werden ab „Information“ gespeichert. Andere Kategorien werden ab „Warnung“, Datenbankbibliotheken nur bei Fehlern gespeichert. Der Filter „Werkzeuge“ zeigt `tool:*`-Kategorien; die Quelle bleibt „Worker“.
+- Die Protokollzeilen landen in der Tabelle `processing_events` ([`DbLoggerProvider.cs`](../src/Dms.Infrastructure/Logging/DbLoggerProvider.cs)). HomeDMS-Kategorien (`Dms.*`), Werkzeugausgaben (`tool:*`) und Lifecycle-Meldungen werden ab „Information“ gespeichert. Andere Kategorien werden ab „Warnung“, Datenbankbibliotheken nur bei Fehlern gespeichert. Der Filter „Werkzeuge“ zeigt `tool:*`-Kategorien; die Quelle bleibt „Worker“.
 
 ## Speicherlayout und Aufbewahrung
 

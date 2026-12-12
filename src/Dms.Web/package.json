@@ -1,7 +1,7 @@
 {
   "name": "localdms-web-assets",
   "private": true,
-  "description": "Erzeugt die statischen Oberflächen-Assets von LocalDMS (Tailwind CSS, Font Awesome, PDF.js).",
+  "description": "Erzeugt die statischen Oberflächen-Assets von HomeDMS (Tailwind CSS, Font Awesome, PDF.js).",
   "scripts": {
     "build": "tailwindcss -i ./Styles/app.css -o ./wwwroot/css/app.css --minify && node ./copy-assets.cjs",
     "watch": "tailwindcss -i ./Styles/app.css -o ./wwwroot/css/app.css --watch"

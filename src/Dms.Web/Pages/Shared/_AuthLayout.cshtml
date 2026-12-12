@@ -8,7 +8,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>@(string.IsNullOrEmpty(title) ? "LocalDMS" : title + " · LocalDMS")</title>
+    <title>@(string.IsNullOrEmpty(title) ? "HomeDMS" : title + " · HomeDMS")</title>
     <link rel="icon" href="~/img/logo.svg" type="image/svg+xml" />
     <script src="~/js/theme-init.js" asp-append-version="true"></script>
     <link rel="stylesheet" href="~/lib/fontawesome/css/fontawesome.min.css" />
@@ -20,7 +20,7 @@
 <main class="mx-auto flex min-h-screen w-full @(wide ? "max-w-3xl" : "max-w-md") flex-col justify-center px-4 py-10">
     <div class="mb-6 flex items-center justify-center gap-3">
         <img src="~/img/logo.svg" alt="" class="size-10" />
-        <span class="text-2xl font-semibold tracking-tight">LocalDMS</span>
+        <span class="text-2xl font-semibold tracking-tight">HomeDMS</span>
     </div>
     @RenderBody()
     <p class="muted mt-6 text-center text-xs">Lokales Dokumentenmanagement · Ihre Daten bleiben auf diesem Rechner.</p>

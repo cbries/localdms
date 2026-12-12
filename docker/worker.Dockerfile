@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# LocalDMS – Hintergrundverarbeitung (Import, Textextraktion, OCR, Vorschauen, KI-Analyse, Embeddings).
+# HomeDMS – Hintergrundverarbeitung (Import, Textextraktion, OCR, Vorschauen, KI-Analyse, Embeddings).
 # Build-Kontext ist die Repository-Wurzel:  docker build -f docker/worker.Dockerfile -t localdms-worker .
 ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0
 ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0-noble
@@ -47,7 +47,7 @@ USER ${APP_UID}
 # Der Worker schreibt alle 5 s einen Heartbeat; älter als 2 Minuten bedeutet: hängt oder läuft nicht.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
     CMD test -n "$(find "$Worker__HeartbeatFile" -mmin -2 2>/dev/null)" || exit 1
-LABEL org.opencontainers.image.title="LocalDMS Worker" \
+LABEL org.opencontainers.image.title="HomeDMS Worker" \
       org.opencontainers.image.description="Hintergrundverarbeitung des lokalen KI-Dokumentenmanagementsystems (OCR, KI, Embeddings)" \
-      org.opencontainers.image.vendor="LocalDMS"
+      org.opencontainers.image.vendor="HomeDMS"
 ENTRYPOINT ["dotnet", "Dms.Worker.dll"]
