@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-LocalDMS is distributed under the MIT License, but third-party software, Docker images, fonts, icons, JavaScript
+HomeDMS is distributed under the MIT License, but third-party software, Docker images, fonts, icons, JavaScript
 libraries, OCR tools, database extensions, and AI models remain subject to their respective licenses.
 
 The following classifications are based on package manifests and repository inspection. They are not a legal opinion.

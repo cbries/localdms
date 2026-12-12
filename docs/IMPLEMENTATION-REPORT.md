@@ -1,8 +1,8 @@
-# LocalDMS – Implementierungsbericht
+# HomeDMS – Implementierungsbericht
 
 ## Zusammenfassung
 
-LocalDMS ist ein lokales Dokumentenmanagementsystem für Privathaushalte. Es importiert Dokumente aus vorhandenen
+HomeDMS ist ein lokales Dokumentenmanagementsystem für Privathaushalte. Es importiert Dokumente aus vorhandenen
 Ordnern oder Uploads, extrahiert Text und OCR, erstellt Suchindizes und kann lokal über Ollama klassifizieren,
 Embeddings erzeugen und Fragen zu ausgewählten Dokumenten beantworten. Originalquellen bleiben read-only.
 
@@ -12,7 +12,7 @@ Docker Compose und Betriebswerkzeuge für Installation, Zustand, Sicherung, Rest
 ## Anforderungen und Referenz
 
 Als Referenz wurde das lokale .NET-Werkzeug AnalyseDocs betrachtet. Dessen Muster für lokale Verarbeitung,
-OCR-Unterstützung, überprüfbare KI-Vorschläge und Schutz der Originale flossen in die Anforderungen ein. LocalDMS
+OCR-Unterstützung, überprüfbare KI-Vorschläge und Schutz der Originale flossen in die Anforderungen ein. HomeDMS
 verwendet keine Laufzeitkomponenten aus diesem Projekt; es implementiert einen eigenständigen, persistenten
 Archivworkflow. Details: [Analyse des Referenzprojekts](01-reference-project-analysis.md).
 
@@ -111,4 +111,4 @@ spätere Erweiterungen sind bewusst nicht als bereits vorhandene Funktionen darg
 ## Start- und Nutzungsanleitung
 
 Schrittweise Installation, Ersteinrichtung, Modellwahl, Dokumentimport, tägliche Befehle und Sicherung finden Sie in
-der [Anleitung: LocalDMS starten und nutzen](ANLEITUNG-START-UND-NUTZUNG.md).
+der [Anleitung: HomeDMS starten und nutzen](ANLEITUNG-START-UND-NUTZUNG.md).

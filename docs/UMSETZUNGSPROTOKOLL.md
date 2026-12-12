@@ -2,7 +2,7 @@
 
 ## Ziel und Rahmen
 
-Umgesetzt wurde LocalDMS als lokal betriebenes Dokumentenmanagementsystem für Privathaushalte mit Weboberfläche,
+Umgesetzt wurde HomeDMS als lokal betriebenes Dokumentenmanagementsystem für Privathaushalte mit Weboberfläche,
 separatem Worker, PostgreSQL/pgvector und optionaler lokaler KI über Ollama. Änderungen und Artefakte dieser Umsetzung
 liegen im Ordner `localDms`; das Referenzprojekt `analyseDocs` wurde nur gelesen.
 

@@ -2,7 +2,7 @@
 
 ## Überblick
 
-LocalDMS verwendet PostgreSQL 17 mit den Erweiterungen `vector`, `pg_trgm` und `unaccent`. EF Core 10 mit Npgsql bildet
+HomeDMS verwendet PostgreSQL 17 mit den Erweiterungen `vector`, `pg_trgm` und `unaccent`. EF Core 10 mit Npgsql bildet
 die relationalen Domänenmodelle ab; Tabellennamen verwenden `snake_case`. Migrationen liegen in
 [`Data/Migrations`](../src/Dms.Infrastructure/Data/Migrations/). Das Schema wird beim Start der Webanwendung
 standardmäßig automatisch migriert.

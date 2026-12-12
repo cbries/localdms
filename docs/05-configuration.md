@@ -1,11 +1,11 @@
 # 5 Konfiguration
 
-LocalDMS wird auf drei Ebenen konfiguriert. Für den Alltag genügt die Weboberfläche; die `.env` braucht man nur für
+HomeDMS wird auf drei Ebenen konfiguriert. Für den Alltag genügt die Weboberfläche; die `.env` braucht man nur für
 Start-Parameter wie Ports, Ordner und Ressourcen.
 
 | Ebene | Wo | Wofür | Wirksam |
 |---|---|---|---|
-| 1 `.env` | Datei im LocalDMS-Ordner (Vorlage [`.env.example`](../.env.example), erzeugt von `scripts/install.sh`) | Container-Start: Compose-Varianten, Ports, Ordner, Datenbankpasswort, Ressourcenlimits | nach `docker compose up -d` |
+| 1 `.env` | Datei im HomeDMS-Ordner (Vorlage [`.env.example`](../.env.example), erzeugt von `scripts/install.sh`) | Container-Start: Compose-Varianten, Ports, Ordner, Datenbankpasswort, Ressourcenlimits | nach `docker compose up -d` |
 | 2 Umgebungsvariablen / `appsettings.json` | `environment:` in den Compose-Dateien oder `src/Dms.*/appsettings.json` | Verbindungszeichenfolge, Pfade, Protokollierung, **Standardwerte** aller Einstellungen | nach Neustart von Web/Worker |
 | 3 Weboberfläche | **Einstellungen** (Administratoren) | KI, Modelle, OCR, Verarbeitung, Suche, Aufbewahrung, Quellen, Benutzer | sofort (spätestens nach 5 Sekunden in Web und Worker) |
 

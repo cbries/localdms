@@ -1,4 +1,4 @@
-# LocalDMS – lokales KI-gestütztes Dokumentenmanagement
+# HomeDMS – lokales KI-gestütztes Dokumentenmanagement
 #
 # Start:      docker compose up -d --build        (Konfiguration in .env – Vorlage: .env.example,
 #                                                   bequemer: ./scripts/install.sh erzeugt .env automatisch)

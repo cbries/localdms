@@ -1,4 +1,4 @@
-# LocalDMS – Override: SELinux-Hosts (Fedora, RHEL, CentOS Stream, …).
+# HomeDMS – Override: SELinux-Hosts (Fedora, RHEL, CentOS Stream, …).
 #
 # Problem: Unter SELinux dürfen Container nur Dateien mit passendem Label lesen. Das eigene Datenverzeichnis wird in
 # docker-compose.yml per „selinux: z“ passend markiert. Ihre Archivordner (DMS_SOURCES_DIR) sollen dagegen NICHT

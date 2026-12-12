@@ -2,7 +2,7 @@
 
 ## 9.1 Überblick
 
-LocalDMS nutzt Sprachmodelle, die lokal in **Ollama** laufen. Ollama kann auf demselben Rechner laufen, im mitgelieferten Container oder auf einem anderen Rechner in Ihrem Netz. Die KI übernimmt diese Aufgaben:
+HomeDMS nutzt Sprachmodelle, die lokal in **Ollama** laufen. Ollama kann auf demselben Rechner laufen, im mitgelieferten Container oder auf einem anderen Rechner in Ihrem Netz. Die KI übernimmt diese Aufgaben:
 
 | Aufgabe | Was die KI tut | Wo Sie das Ergebnis sehen |
 |---|---|---|
@@ -13,10 +13,10 @@ LocalDMS nutzt Sprachmodelle, die lokal in **Ollama** laufen. Ollama kann auf de
 
 Dabei gelten vier Grundsätze:
 
-- **Alles bleibt lokal.** LocalDMS spricht nur die eingestellte Ollama-Adresse an und nutzt keine Cloud-Dienste.
+- **Alles bleibt lokal.** HomeDMS spricht nur die eingestellte Ollama-Adresse an und nutzt keine Cloud-Dienste.
 - **Kein automatischer Download.** Ein Modell wird nur geladen, wenn ein Administrator das ausdrücklich bestätigt.
 - **Die KI ist optional.** Import, Texterkennung (OCR), Volltextsuche und Archiv funktionieren auch ohne Ollama. KI-Aufträge warten und werden nachgeholt, sobald Ollama erreichbar ist.
-- **Die KI macht nur Vorschläge.** LocalDMS prüft jeden Wert gegen den Dokumenttext. Felder, die Sie von Hand geändert haben, überschreibt die KI nicht.
+- **Die KI macht nur Vorschläge.** HomeDMS prüft jeden Wert gegen den Dokumenttext. Felder, die Sie von Hand geändert haben, überschreibt die KI nicht.
 
 **Schnellstart:** Binden Sie zuerst Ollama an (Abschnitt 9.2). `scripts/install.sh` wählt die passende Variante automatisch. Laden Sie dann unter „Einstellungen → KI-Modelle“ ein Sprachmodell (empfohlen `gemma4:e4b`) und ein Embedding-Modell (empfohlen `bge-m3`) herunter. Ist „KI-Funktionen aktiv“ eingeschaltet, werden bereits importierte Dokumente danach im Hintergrund analysiert.
 
@@ -62,7 +62,7 @@ Hinweise zu den Compose-Dateien:
 - **[`docker-compose.hostnet.yml`](../docker-compose.hostnet.yml)** startet Web und Worker mit `network_mode: host`. PostgreSQL ist dann nur unter `127.0.0.1:${DMS_DB_HOST_PORT:-54329}` erreichbar.
 - **[`docker-compose.ollama.yml`](../docker-compose.ollama.yml)** startet das Image `${DMS_OLLAMA_IMAGE:-ollama/ollama:latest}`.
   - Die Modelle liegen im Volume `ollama` (`/root/.ollama`).
-  - Voreinstellungen: `OLLAMA_NUM_PARALLEL=1` und `OLLAMA_MAX_LOADED_MODELS=2`; diese Werte können Sie in der `.env` überschreiben. Die Modellhaltezeit stellen Sie in LocalDMS unter **Einstellungen → Allgemein → Ollama-Verbindung → Modell im Speicher halten** ein; LocalDMS übermittelt sie je Anfrage.
+  - Voreinstellungen: `OLLAMA_NUM_PARALLEL=1` und `OLLAMA_MAX_LOADED_MODELS=2`; diese Werte können Sie in der `.env` überschreiben. Die Modellhaltezeit stellen Sie in HomeDMS unter **Einstellungen → Allgemein → Ollama-Verbindung → Modell im Speicher halten** ein; HomeDMS übermittelt sie je Anfrage.
   - Port 11434 wird bewusst nicht veröffentlicht. Nur Web und Worker erreichen Ollama im Docker-Netz.
   - Die Adresse `http://ollama:11434` ist fest eingetragen. `OLLAMA_BASE_URL` wirkt in dieser Variante nicht.
   - Kombinieren Sie diese Datei nicht mit `docker-compose.hostnet.yml`. Im Host-Netz lässt sich der Name `ollama` nicht auflösen.
@@ -179,7 +179,7 @@ Der Bereich „Empfohlen“ im Abschnitt „Modell herunterladen“ erscheint nu
 
 ### Modelle herunterladen
 
-Den Download führt Ollama selbst aus der Ollama-Bibliothek aus. LocalDMS startet ihn nur nach ausdrücklicher Bestätigung:
+Den Download führt Ollama selbst aus der Ollama-Bibliothek aus. HomeDMS startet ihn nur nach ausdrücklicher Bestätigung:
 
 - **„Empfohlen“:** Die Schaltfläche „Laden“ fragt nach: „Modell „X“ jetzt herunterladen? Der Download kann je nach Verbindung einige Minuten dauern und belegt Speicherplatz auf dem Ollama-Host.“
 - **„Beliebiges Modell aus der Ollama-Bibliothek“:** Hier geben Sie einen Namen ein, setzen das Häkchen „Ich möchte dieses Modell herunterladen (typisch 0,3–10 GB; belegt Speicherplatz auf dem Ollama-Host).“ und klicken auf „Herunterladen“.
@@ -187,7 +187,7 @@ Den Download führt Ollama selbst aus der Ollama-Bibliothek aus. LocalDMS starte
 
 Modellnamen dürfen höchstens 200 Zeichen lang sein und keine Leer- oder Steuerzeichen enthalten. Den Fortschritt zeigt der Bereich „Downloads“. Downloads laufen im Web-Prozess im Hintergrund weiter, auch wenn Sie die Seite verlassen. Ein Neustart des Web-Containers bricht sie ab.
 
-Nach einem erfolgreichen Download vermerkt LocalDMS `ModelPulled` im „Änderungsprotokoll“ und weckt den Worker, der liegen gebliebene Analysen und Embeddings sofort nachholt. Auch Modelle, die Sie direkt in Ollama installieren, erkennt LocalDMS: Die Seite „KI-Modelle“ fragt Ollama bei jedem Aufruf neu ab. Liegen gebliebene Dokumente holt der Worker dann beim nächsten Wartungslauf nach, spätestens nach 10 Minuten, oder sofort über „Jetzt nachholen“.
+Nach einem erfolgreichen Download vermerkt HomeDMS `ModelPulled` im „Änderungsprotokoll“ und weckt den Worker, der liegen gebliebene Analysen und Embeddings sofort nachholt. Auch Modelle, die Sie direkt in Ollama installieren, erkennt HomeDMS: Die Seite „KI-Modelle“ fragt Ollama bei jedem Aufruf neu ab. Liegen gebliebene Dokumente holt der Worker dann beim nächsten Wartungslauf nach, spätestens nach 10 Minuten, oder sofort über „Jetzt nachholen“.
 
 ### Modellprofile
 
@@ -201,7 +201,7 @@ Mit `Ollama:ModelProfiles` passen Sie Ressourcen je Modell an. Profile lassen si
 | `KeepAlive` | `keep_alive` | Ersetzt „Modell im Speicher halten“ für dieses Modell. Das ist das einzige Profilfeld, das auch für Embeddings gilt. |
 | `ContextWindow` | `num_ctx` | Gilt nur für Anfragen ohne eigenes Kontextfenster, also für das Abschreiben per Bildmodell. Analyse und Assistent berechnen das Fenster selbst (Abschnitt 9.4). |
 
-LocalDMS sendet `keep_alive` mit jeder Anfrage. Diese Einstellung bestimmt, wie lange Ollama das Modell hält; eine Umgebungsvariable `OLLAMA_KEEP_ALIVE` wird in den Compose-Dateien nicht gesetzt.
+HomeDMS sendet `keep_alive` mit jeder Anfrage. Diese Einstellung bestimmt, wie lange Ollama das Modell hält; eine Umgebungsvariable `OLLAMA_KEEP_ALIVE` wird in den Compose-Dateien nicht gesetzt.
 
 Die Modellauswahl zeigt das tatsächlich aufgelöste Modell. Auf der Assistentenseite wird das verwendete Chat-Modell
 ebenfalls angezeigt, auch wenn die Auswahl auf „Automatisch“ steht.
@@ -209,10 +209,10 @@ ebenfalls angezeigt, auch wenn die Auswahl auf „Automatisch“ steht.
 ### Embedding-Modell wechseln
 
 - Nach einem Wechsel meldet die Seite: „Das Embedding-Modell hat sich geändert: vorhandene Dokumente werden im Hintergrund neu eingebettet (die semantische Suche ist währenddessen eingeschränkt).“
-- Jedes Embedding-Modell hat eigene Vektoren (Tabellen `embedding_models` und `document_embeddings`) und einen eigenen HNSW-Index. Die Vektoren des alten Modells bleiben erhalten. Wechseln Sie später zurück, berechnet LocalDMS nur Dokumente neu, denen Vektoren dieses Modells fehlen.
+- Jedes Embedding-Modell hat eigene Vektoren (Tabellen `embedding_models` und `document_embeddings`) und einen eigenen HNSW-Index. Die Vektoren des alten Modells bleiben erhalten. Wechseln Sie später zurück, berechnet HomeDMS nur Dokumente neu, denen Vektoren dieses Modells fehlen.
 - Die Suche nutzt sofort das neue Modell. Bis zum Abgleich (Abschnitt 9.1) findet die semantische Suche nur bereits neu eingebettete Dokumente.
 - Der passende Wert für „Mindestähnlichkeit semantischer Treffer“ hängt vom Modell ab (Abschnitt 9.5). Prüfen Sie ihn nach einem Wechsel.
-- Erkennt LocalDMS beim nächsten Modelltest für denselben Namen eine geänderte Vektordimension, verwirft es die nicht mehr kompatible Registrierung, Vektoren und HNSW-Indizes und bettet die Dokumente erneut ein. Bis dahin steht die klassische Suche zur Verfügung. Eine Webinstanz kann einen solchen Ersatz mit Verzögerung erkennen.
+- Erkennt HomeDMS beim nächsten Modelltest für denselben Namen eine geänderte Vektordimension, verwirft es die nicht mehr kompatible Registrierung, Vektoren und HNSW-Indizes und bettet die Dokumente erneut ein. Bis dahin steht die klassische Suche zur Verfügung. Eine Webinstanz kann einen solchen Ersatz mit Verzögerung erkennen.
 
 ## 9.4 Klassifizierung und Datenextraktion
 
@@ -224,15 +224,15 @@ Beteiligte Dateien: [`ClassificationService.cs`](../src/Dms.Infrastructure/Ai/Cl
 2. Ist Ollama nicht erreichbar, wird der Job um 2 Minuten verschoben. Fehlt ein Analysemodell, erhält das Dokument „KI nicht erreichbar“.
 3. Optional werden schwach erkannte Seiten per Bildmodell abgeschrieben und passende Seitenbilder ausgewählt (siehe „Bildmodell“).
 4. Das Analysemodell wird aufgerufen, mit bis zu 3 Versuchen.
-5. Ist unter „Datenextraktion“ ein **anderes** Modell gewählt, läuft ein zweiter vollständiger Aufruf mit diesem Modell. Dessen Datums-, Betrags- und Nummernfelder, Währung und IBAN haben Vorrang; Absender und Empfänger übernimmt LocalDMS nur, wenn sie fehlen. Als Modell steht dann „A + B“ im Protokoll.
+5. Ist unter „Datenextraktion“ ein **anderes** Modell gewählt, läuft ein zweiter vollständiger Aufruf mit diesem Modell. Dessen Datums-, Betrags- und Nummernfelder, Währung und IBAN haben Vorrang; Absender und Empfänger übernimmt HomeDMS nur, wenn sie fehlen. Als Modell steht dann „A + B“ im Protokoll.
 6. Das Ergebnis wird gegen den Text geprüft, Korrekturregeln werden angewendet, und die Werte werden in das Dokument übernommen.
 
 ### Eingabe an das Modell
 
 - **Systemprompt:** `classification.md` mit den aktiven Dokumenttypen, Kategorien und steuerlichen Kategorien aus der Datenbank (jeweils als „Schlüssel (Name)“) und dem heutigen Datum.
 - **Nachricht:** „Dateiname: …“, „Bisheriger Ordner: …“ (Ordnerpfad der Datei, sonst „–“) und „Seitenanzahl: …“, bei Seitenbildern zusätzlich „Beigefügt sind Bilder der Seiten …“. Danach folgt der Text im Block `<dokument>` mit Seitenmarken „--- Seite n ---“. Laut Prompt ist der Ordner nur ein unverbindlicher Hinweis; bei Widerspruch hat der Inhalt Vorrang.
-- **Kürzung:** Der Text umfasst höchstens „Max. Textlänge für die Analyse“ Zeichen (mindestens 2000). LocalDMS nimmt 75 % vom Anfang und 25 % vom Ende, weil Summen oft auf der letzten Seite stehen. Dazwischen steht „[… n Seite(n) ausgelassen …]“.
-- **Aufrufparameter:** Temperatur 0. Die Ausgabe ist per JSON-Schema (`format`) erzwungen. Bei Modellen mit Denkmodus schaltet LocalDMS das Denken ab (`think: false`).
+- **Kürzung:** Der Text umfasst höchstens „Max. Textlänge für die Analyse“ Zeichen (mindestens 2000). HomeDMS nimmt 75 % vom Anfang und 25 % vom Ende, weil Summen oft auf der letzten Seite stehen. Dazwischen steht „[… n Seite(n) ausgelassen …]“.
+- **Aufrufparameter:** Temperatur 0. Die Ausgabe ist per JSON-Schema (`format`) erzwungen. Bei Modellen mit Denkmodus schaltet HomeDMS das Denken ab (`think: false`).
 
 ### Ausgabeschema
 
@@ -254,14 +254,14 @@ Der `EvidenceLocator` sucht jeden Wert im Seitentext. Er ignoriert dabei Groß- 
 
 | Feld | Regel |
 |---|---|
-| Typ, Kategorie | Unbekannte Schlüssel werden zu „Sonstiges“, mit Warnung. Bei der Ersatzkategorie übernimmt LocalDMS eine zum Ordnernamen passende Kategorie („Kategorie aus der bisherigen Ordnerablage übernommen.“). |
+| Typ, Kategorie | Unbekannte Schlüssel werden zu „Sonstiges“, mit Warnung. Bei der Ersatzkategorie übernimmt HomeDMS eine zum Ordnernamen passende Kategorie („Kategorie aus der bisherigen Ordnerablage übernommen.“). |
 | Absender, Empfänger, Immobilie, Person | Der Wert bleibt erhalten, gilt ohne Fundstelle aber als unbelegt („Im Text nicht wörtlich gefunden.“). |
-| Datumsangaben | Ohne Fundstelle werden sie verworfen. Rechnungs-, Leistungs- und Zahlungsdatum dürfen nicht in der Zukunft liegen. Dasselbe gilt für das Dokumentdatum z. B. bei Rechnungen, Kaufbelegen, Kontoauszügen und Gehaltsabrechnungen. Bei Rechnungen übernimmt LocalDMS ein im Text ausdrücklich beschriftetes Datum (z. B. „Rechnungsdatum“) als Dokumentdatum. |
+| Datumsangaben | Ohne Fundstelle werden sie verworfen. Rechnungs-, Leistungs- und Zahlungsdatum dürfen nicht in der Zukunft liegen. Dasselbe gilt für das Dokumentdatum z. B. bei Rechnungen, Kaufbelegen, Kontoauszügen und Gehaltsabrechnungen. Bei Rechnungen übernimmt HomeDMS ein im Text ausdrücklich beschriftetes Datum (z. B. „Rechnungsdatum“) als Dokumentdatum. |
 | Nummern, IBAN | Nummern müssen exakt im Text stehen. Die IBAN braucht zusätzlich eine gültige Prüfsumme. Sonst werden die Werte verworfen. |
 | Beträge | Nicht belegte Beträge werden verworfen. |
 | Währung | ISO-Code. Fehlt er bei erkannten Beträgen, gilt EUR, sofern „€“ oder „EUR“ im Text steht. |
 | Schlagwörter, Zusammenfassung | Höchstens 6 Schlagwörter mit je 40 Zeichen; die Zusammenfassung hat höchstens 1200 Zeichen. |
-| Steuer | Steuerangaben sind stets unbelegt markiert: „Potenziell steuerrelevant – keine steuerliche Beurteilung.“. Fehlt das Steuerjahr oder liegt es außerhalb von 1990 bis zum nächsten Jahr, leitet LocalDMS es aus dem belegten Zahlungsdatum bzw. dem Dokumentdatum ab. |
+| Steuer | Steuerangaben sind stets unbelegt markiert: „Potenziell steuerrelevant – keine steuerliche Beurteilung.“. Fehlt das Steuerjahr oder liegt es außerhalb von 1990 bis zum nächsten Jahr, leitet HomeDMS es aus dem belegten Zahlungsdatum bzw. dem Dokumentdatum ab. |
 | Confidence | Wird auf 0–1 begrenzt. Fehlt sie, gilt 0,5. |
 
 In den Dokumentdetails steht neben jedem Feld ein Symbol: ein Häkchen für „Im Dokument belegt“, ein Fragezeichen für „Nicht im Text belegt – bitte prüfen“. Über „S. n“ springen Sie zur Fundstelle. Der Tab „KI“ zeigt Modell, „Prompt-Version“ und „Hinweise der Prüfung“.
@@ -279,7 +279,7 @@ Haben Sie ein Dokument bereits geprüft, ändert eine neue Analyse diesen Status
 
 ### Manuelle Korrekturen und Regeln
 
-- **Gesperrte Felder** (`locked_fields`): Was Sie von Hand ändern, überschreibt keine spätere Analyse. Das gilt auch für bestätigte Felder und für eine bestätigte oder abgelehnte Steuerrelevanz. Veraltete KI- oder Regelwerte ohne neue Entsprechung entfernt LocalDMS.
+- **Gesperrte Felder** (`locked_fields`): Was Sie von Hand ändern, überschreibt keine spätere Analyse. Das gilt auch für bestätigte Felder und für eine bestätigte oder abgelehnte Steuerrelevanz. Veraltete KI- oder Regelwerte ohne neue Entsprechung entfernt HomeDMS.
 - **Korrekturregeln** (`correction_rules`): Eine Regel „Absender [+ Typ] → Typ, Kategorie, Steuerkategorie, Schlagwörter“ hat Vorrang vor dem Modell. Gibt es mehrere passende Regeln, gewinnt die spezifischere, bei Gleichstand die neuere.
   - Regeln entstehen über das Häkchen „Typ/Kategorie für diesen Absender merken“ oder unter „Kategorien & Regeln“.
 
@@ -293,7 +293,7 @@ Dokumenttexte gelten als Daten, nicht als Anweisungen:
 
 ### Kontextfenster und Wiederholungen
 
-LocalDMS schätzt den Bedarf an Token ([`TokenEstimator.cs`](../src/Dms.Core/Ai/TokenEstimator.cs)): je Buchstabe 0,4, je Ziffer 0,6, je Satz-/Sonderzeichen 0,5 und je Leerzeichen 0,05 Token – für Fließtext entspricht das etwa Zeichen / 2,5, für Kontoauszüge und Tabellen mit vielen Zahlen deutlich mehr. Hinzu kommen 1100 Token je Seitenbild und 1536 Token Antwortreserve; das Ergebnis wird auf ein Vielfaches von 2048 aufgerundet. Daraus setzt es `num_ctx`, mindestens auf das „Kontextfenster“ (8192) und höchstens auf das „Maximale Kontextfenster“ (32768) bzw. die Kontextlänge des Modells. Passt der Text selbst in das Maximum nicht, wird „Max. Textlänge für die Analyse“ vorab so weit gesenkt, dass er passt („Eingabetext auf N Zeichen begrenzt …“).
+HomeDMS schätzt den Bedarf an Token ([`TokenEstimator.cs`](../src/Dms.Core/Ai/TokenEstimator.cs)): je Buchstabe 0,4, je Ziffer 0,6, je Satz-/Sonderzeichen 0,5 und je Leerzeichen 0,05 Token – für Fließtext entspricht das etwa Zeichen / 2,5, für Kontoauszüge und Tabellen mit vielen Zahlen deutlich mehr. Hinzu kommen 1100 Token je Seitenbild und 1536 Token Antwortreserve; das Ergebnis wird auf ein Vielfaches von 2048 aufgerundet. Daraus setzt es `num_ctx`, mindestens auf das „Kontextfenster“ (8192) und höchstens auf das „Maximale Kontextfenster“ (32768) bzw. die Kontextlänge des Modells. Passt der Text selbst in das Maximum nicht, wird „Max. Textlänge für die Analyse“ vorab so weit gesenkt, dass er passt („Eingabetext auf N Zeichen begrenzt …“).
 
 Die Antwort ist auf 1536 Token begrenzt (`num_predict`); gültige Antworten brauchen 400–600. Ohne diese Grenze konnte ein Modell nach einem Kontextüberlauf endlos weiterschreiben, bis das Zeitlimit zuschlug.
 
@@ -308,12 +308,12 @@ Hinweis: Dauert eine Analyse trotzdem bis zum Zeitlimit, ist die Textebene meist
 
 ### Bildmodell
 
-- **„Seitenbilder bei schwacher Texterkennung nutzen“** (Standard an): Versteht das Analysemodell Bilder, sendet LocalDMS die Seiten mit der Qualität `Empty` oder `Poor` als Bild mit (siehe [Seitenqualität](06-document-processing.md#seitenqualität)). Gibt es gar keinen Text, gehen die ersten Seiten mit.
+- **„Seitenbilder bei schwacher Texterkennung nutzen“** (Standard an): Versteht das Analysemodell Bilder, sendet HomeDMS die Seiten mit der Qualität `Empty` oder `Poor` als Bild mit (siehe [Seitenqualität](06-document-processing.md#seitenqualität)). Gibt es gar keinen Text, gehen die ersten Seiten mit.
   - Es werden höchstens „Max. Seitenbilder je Dokument“ Seiten gesendet, wirksam höchstens 8.
   - Die Seiten werden mit 1280 Pixeln Kantenlänge gerendert. JPEG- und PNG-Dateien unter 8 MB gehen direkt mit.
-- **„Schwer lesbare Seiten per Bildmodell abschreiben“** (Standard aus): Vor der Analyse lässt LocalDMS schwach erkannte Seiten vom Modell unter „Bildverständnis“ abschreiben (Prompt [`vision-transcription.md`](../src/Dms.Infrastructure/Prompts/vision-transcription.md)).
+- **„Schwer lesbare Seiten per Bildmodell abschreiben“** (Standard aus): Vor der Analyse lässt HomeDMS schwach erkannte Seiten vom Modell unter „Bildverständnis“ abschreiben (Prompt [`vision-transcription.md`](../src/Dms.Infrastructure/Prompts/vision-transcription.md)).
   - Der neue Text ersetzt den OCR-Text nur, wenn er besser ist.
-  - Danach bildet LocalDMS die Abschnitte neu; die Embeddings werden anschließend neu berechnet.
+  - Danach bildet HomeDMS die Abschnitte neu; die Embeddings werden anschließend neu berechnet.
   - Der OCR-Schritt vermerkt „n Seite(n) per Bildmodell transkribiert.“.
 
 ### Protokoll und Neuverarbeitung
@@ -338,9 +338,9 @@ Neu analysieren können Sie auf drei Wegen:
 [`EmbeddingService.cs`](../src/Dms.Infrastructure/Ai/EmbeddingService.cs) und [`TextChunker.cs`](../src/Dms.Core/Text/TextChunker.cs) berechnen die Vektoren für die semantische Suche:
 
 - **Abschnitte:** Der Seitentext wird in Abschnitte von „Abschnittsgröße“ Zeichen (Standard 1200) mit „Überlappung“ (Standard 200) zerlegt. Geschnitten wird bevorzugt an Absatz-, Satz- oder Wortgrenzen. Der Titel wird den Abschnitten nicht vorangestellt. Ändern sich Größe oder Überlappung, bildet der Abgleich die Abschnitte neu.
-- **Präfixe:** Manche Modelle erwarten Präfixe, die LocalDMS automatisch ergänzt. Bei `nomic-embed-text` sind das `search_document: ` und `search_query: `, bei e5-Modellen `passage: ` und `query: `. `mxbai` und `snowflake` erhalten nur ein Präfix für die Suchanfrage. `bge-m3` arbeitet ohne Präfix.
+- **Präfixe:** Manche Modelle erwarten Präfixe, die HomeDMS automatisch ergänzt. Bei `nomic-embed-text` sind das `search_document: ` und `search_query: `, bei e5-Modellen `passage: ` und `query: `. `mxbai` und `snowflake` erhalten nur ein Präfix für die Suchanfrage. `bge-m3` arbeitet ohne Präfix.
 - **Berechnung:** Ollama berechnet je 16 Abschnitte gemeinsam (`/api/embed`, zu lange Texte kürzt Ollama).
-- **Neues Modell:** Bei der ersten Nutzung ermittelt LocalDMS die Dimension per Testaufruf und legt einen partiellen HNSW-Index für dieses Modell an.
+- **Neues Modell:** Bei der ersten Nutzung ermittelt HomeDMS die Dimension per Testaufruf und legt einen partiellen HNSW-Index für dieses Modell an.
   - Bis 2000 Dimensionen wird der Index als `vector` angelegt, bis 4000 als `halfvec`.
   - Darüber gibt es keinen Index, die Suche ist dann exakt.
 - **Speicherung:** Die Vektoren landen in `document_embeddings`, je Abschnitt und Modell.
@@ -354,7 +354,7 @@ Den Assistenten finden Sie im Menüpunkt „Assistent“ (`/Assistant`). Er bean
 ### Ablauf einer Frage
 
 1. Der Browser sendet die Frage (höchstens 2000 Zeichen) und die letzten Gesprächsbeiträge an `POST /api/assistant/ask`. Die Antwort kommt als Stream im Format `application/x-ndjson`.
-2. Erkennt LocalDMS eine Summen- oder Anzahlfrage, rechnet es in der Datenbank und beendet die Anfrage ohne Sprachmodell.
+2. Erkennt HomeDMS eine Summen- oder Anzahlfrage, rechnet es in der Datenbank und beendet die Anfrage ohne Sprachmodell.
 3. Sonst sucht es passende Textabschnitte als Quellen.
 4. Das Sprachmodell erhält den Prompt [`assistant.md`](../src/Dms.Infrastructure/Prompts/assistant.md), bis zu 6 frühere Beiträge (je höchstens 2000 Zeichen) und die Quellen als nummerierte `<quelle>`-Blöcke mit Titel, Seite, Datum, Absender und Dokumenttyp. Die Antwort wird Stück für Stück angezeigt.
 
@@ -368,7 +368,7 @@ Ohne KI, ohne erreichbares Ollama oder ohne Modell zeigt der Assistent nur die F
 | Bedeutung | Nur bei aktiver KI und „Semantische Suche“. Die Frage wird eingebettet (Zeitlimit 20 s). Von 30 Kandidaten bleiben die mit einer Ähnlichkeit von mindestens 0,3 und höchstens 0,3 unter dem besten Treffer. |
 | Fusion | Reciprocal Rank Fusion. Je Dokument bleiben höchstens 3 Abschnitte. Insgesamt sind es „Quellen je Assistent-Antwort“ (Standard 8, wirksam 2–20). |
 
-Findet LocalDMS nichts, antwortet es: „Dazu habe ich in den Dokumenten keine passenden Stellen gefunden. Versuchen Sie andere Begriffe oder die Suche.“
+Findet HomeDMS nichts, antwortet es: „Dazu habe ich in den Dokumenten keine passenden Stellen gefunden. Versuchen Sie andere Begriffe oder die Suche.“
 
 ### Prompt-Regeln
 
@@ -416,7 +416,7 @@ Die Summe addiert `amount_gross` je Währung und zeigt bis zu 200 Dokumente in d
 
 ### Eingrenzung und Grenzen
 
-- **Eingrenzung:** Mit `/Assistant?ids=…` sucht der Assistent nur in bestimmten Dokumenten. Die Leiste „Nur in diesem Dokument“ bzw. „Nur in N ausgewählten Dokumenten“ zeigt die Eingrenzung, „Einschränkung aufheben“ entfernt sie. Mit Eingrenzung führt LocalDMS keine Datenbankauswertung aus.
+- **Eingrenzung:** Mit `/Assistant?ids=…` sucht der Assistent nur in bestimmten Dokumenten. Die Leiste „Nur in diesem Dokument“ bzw. „Nur in N ausgewählten Dokumenten“ zeigt die Eingrenzung, „Einschränkung aufheben“ entfernt sie. Mit Eingrenzung führt HomeDMS keine Datenbankauswertung aus.
 - **Fehler möglich:** Die Fußzeile weist darauf hin: „Antworten können Fehler enthalten – prüfen Sie wichtige Angaben in den verlinkten Quellen.“
 - **Kleine Modelle:** Kleine 3B-Modelle lassen die [n]-Belege teils weg. Die Quellenliste wird immer getrennt angezeigt.
 - **Begrenzte Länge:** Antworten sind auf 1500 Token begrenzt.
@@ -424,7 +424,7 @@ Die Summe addiert `amount_gross` je Währung und zeigt bis zu 200 Dokumente in d
 
 ## 9.7 Leistung und Hardware
 
-Auf einer CPU ist die KI der langsamste Teil von LocalDMS. Suche und OCR laufen davon unabhängig.
+Auf einer CPU ist die KI der langsamste Teil von HomeDMS. Suche und OCR laufen davon unabhängig.
 
 **Messwerte** – gemessen auf einem Testrechner ohne GPU (16 CPUs, 62 GiB RAM, kein GPU-Zugriff im Container). Mit GPU wurde nicht gemessen.
 
@@ -445,13 +445,13 @@ Auf einer CPU ist die KI der langsamste Teil von LocalDMS. Suche und OCR laufen 
 - **Parallelität:** Lassen Sie „Parallele KI-Jobs“ und „Gleichzeitige Anfragen“ auf 1. Mehr lohnt sich nur bei ausreichend VRAM und passendem `OLLAMA_NUM_PARALLEL`. Web und Worker begrenzen ihre Anfragen getrennt. Eine Assistentenfrage kann deshalb gleichzeitig mit einer Analyse bei Ollama eintreffen.
 - **Weniger Text:** Ein kleinerer Wert für „Max. Textlänge für die Analyse“ verkleinert Prompt und Kontextfenster.
 - **Zeitlimits:** Erscheint „Ollama hat nicht innerhalb von N Sekunden geantwortet.“, erhöhen Sie das „Zeitlimit je Anfrage“ (Standard 300 s).
-  - Nach einer Zeitüberschreitung fragt LocalDMS kurz den Ollama-Status ab. Ist der Dienst erreichbar, zählt das Timeout als Fehlversuch; ist er nicht erreichbar, wird der Job ohne Fehlversuch verschoben. Nach vier fehlgeschlagenen Versuchen erscheint „KI-Fehler“; dieser Status wird nicht automatisch erneut eingeplant.
+  - Nach einer Zeitüberschreitung fragt HomeDMS kurz den Ollama-Status ab. Ist der Dienst erreichbar, zählt das Timeout als Fehlversuch; ist er nicht erreichbar, wird der Job ohne Fehlversuch verschoben. Nach vier fehlgeschlagenen Versuchen erscheint „KI-Fehler“; dieser Status wird nicht automatisch erneut eingeplant.
   - Das Job-Zeitlimit skaliert mit dem Anfrage-Zeitlimit: Klassifizierung mindestens 15 Minuten oder (3 + Zahl der Bildtranskriptionsseiten) × Anfrage-Zeitlimit; Embeddings mindestens 20 Minuten oder 2 × Anfrage-Zeitlimit. Text & OCR erhält mindestens 45 Minuten oder OCR-Zeitlimit + 15 Minuten.
 - **GPU:** Nutzen Sie den Ollama-Container mit `docker-compose.gpu.yml` oder ein Host-Ollama mit GPU. Weitere Hinweise stehen unter [Leistung](13-performance.md) und [Fehlerbehebung](12-troubleshooting.md).
 
 ## 9.8 Datenschutz
 
-- **Keine Cloud:** LocalDMS kommuniziert nur mit der eingestellten Ollama-Adresse. Die einzige Verbindung nach außen ist ein bestätigter Modell-Download, den Ollama selbst ausführt.
+- **Keine Cloud:** HomeDMS kommuniziert nur mit der eingestellten Ollama-Adresse. Die einzige Verbindung nach außen ist ein bestätigter Modell-Download, den Ollama selbst ausführt.
 - **Entfernter Ollama-Rechner:** Läuft Ollama auf einem anderen Rechner, gehen Dokumenttexte und Seitenbilder über Ihr Netz. Bei einer `http`-Adresse geschieht das unverschlüsselt.
 - **Gespeicherte Daten:**
   - `ai_analyses`: Modell, Prompt-Version, Rohantwort und geprüftes Ergebnis jeder Analyse.

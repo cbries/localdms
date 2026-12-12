@@ -194,7 +194,7 @@ public sealed class SystemModel(
             recentProblems = problems,
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions(LiveEventHub.JsonOptions) { WriteIndented = true });
-        return File(json, "application/json", $"localdms-diagnose-{time.GetUtcNow().ToLocalTime():yyyyMMdd-HHmm}.json");
+        return File(json, "application/json", $"homedms-diagnose-{time.GetUtcNow().ToLocalTime():yyyyMMdd-HHmm}.json");
     }
 
     public static bool BackupIsStale(BackupStatus? backup, DateTimeOffset now) =>

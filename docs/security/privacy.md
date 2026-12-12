@@ -1,6 +1,6 @@
 # Privacy
 
-LocalDMS is designed for local document processing, but user configuration determines the AI endpoint and network
+HomeDMS is designed for local document processing, but user configuration determines the AI endpoint and network
 boundary.
 
 ## Data locations

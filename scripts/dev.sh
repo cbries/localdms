@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LocalDMS – Entwicklungsumgebung: PostgreSQL im Container, Web und Worker direkt per „dotnet run“.
+# HomeDMS – Entwicklungsumgebung: PostgreSQL im Container, Web und Worker direkt per „dotnet run“.
 # Nutzt ein eigenes Compose-Projekt (localdms-dev) mit eigener Datenbank – eine Produktivinstallation bleibt unberührt.
 set -euo pipefail
 # shellcheck source=lib.sh

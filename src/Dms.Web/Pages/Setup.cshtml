@@ -10,7 +10,7 @@
     <form method="get" class="card">
         <div class="card-body space-y-4">
             <div>
-                <h1 class="text-xl font-semibold">Willkommen bei LocalDMS</h1>
+                <h1 class="text-xl font-semibold">Willkommen bei HomeDMS</h1>
                 <p class="muted mt-1 text-sm">Damit kein anderes Gerät im Netzwerk Ihnen zuvorkommt, beginnt die Ersteinrichtung mit einem Einrichtungscode.</p>
             </div>
             <div>
@@ -28,7 +28,7 @@
                     Sie finden den Code
                     <ul class="mt-1 list-disc space-y-1 pl-5">
                         <li>in der Ausgabe von <span class="font-mono">./scripts/install.sh</span> (fertiger Link mit Code),</li>
-                        <li>in der Datei <span class="font-mono">setup-token</span> im Datenordner (Standard: <span class="font-mono">data/setup-token</span> im LocalDMS-Ordner) oder</li>
+                        <li>in der Datei <span class="font-mono">setup-token</span> im Datenordner (Standard: <span class="font-mono">data/setup-token</span> im HomeDMS-Ordner) oder</li>
                         <li>im Protokoll: <span class="font-mono">docker compose logs web | grep Einrichtungscode</span></li>
                     </ul>
                 </div>
@@ -43,7 +43,7 @@ else
         <input type="hidden" name="token" value="@Model.Code" />
         <div class="card">
             <div class="card-body">
-                <h1 class="text-xl font-semibold">Willkommen bei LocalDMS</h1>
+                <h1 class="text-xl font-semibold">Willkommen bei HomeDMS</h1>
                 <p class="muted mt-1 text-sm">In wenigen Schritten ist Ihr lokales Dokumentenarchiv bereit. Alle Angaben lassen sich später unter <em>Einstellungen</em> ändern.</p>
                 <div asp-validation-summary="ModelOnly" class="field-error mt-3"></div>
             </div>
@@ -79,7 +79,7 @@ else
         <section class="card">
             <div class="card-header"><h2 class="card-title"><span class="badge badge-blue mr-2">2</span>Vorhandene Ordner einbinden</h2></div>
             <div class="card-body space-y-3">
-                <p class="muted text-sm">Eingebundene Ordner werden nur <strong>gelesen</strong> – LocalDMS verändert, verschiebt oder löscht dort keine Dateien. Neue und geänderte Dateien werden automatisch erkannt.</p>
+                <p class="muted text-sm">Eingebundene Ordner werden nur <strong>gelesen</strong> – HomeDMS verändert, verschiebt oder löscht dort keine Dateien. Neue und geänderte Dateien werden automatisch erkannt.</p>
                 @if (Model.Folders.Count == 0)
                 {
                     <div class="alert alert-info"><i class="fa-solid fa-circle-info mt-0.5"></i><div>Es ist kein Quellverzeichnis freigegeben. Sie können später unter <em>Einstellungen → Quellen</em> Ordner hinzufügen.</div></div>
@@ -94,7 +94,7 @@ else
                         </span>
                     </label>
                 }
-                <p class="hint"><i class="fa-solid fa-inbox mr-1"></i>Zusätzlich überwacht LocalDMS den Eingangsordner <span class="font-mono">@Model.InboxPath</span>: Dateien dort werden übernommen und archiviert.</p>
+                <p class="hint"><i class="fa-solid fa-inbox mr-1"></i>Zusätzlich überwacht HomeDMS den Eingangsordner <span class="font-mono">@Model.InboxPath</span>: Dateien dort werden übernommen und archiviert.</p>
             </div>
         </section>
 

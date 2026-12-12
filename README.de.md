@@ -1,4 +1,4 @@
-# LocalDMS
+# HomeDMS
 
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4.svg)](https://dotnet.microsoft.com/)
@@ -7,15 +7,15 @@
 
 [English](README.md) | **Deutsch**
 
-Projektseite: [localdms.dev](https://localdms.dev)
+HomeDMS-Projektseite: [localdms.dev](https://localdms.dev)
 
-Lokales, KI-gestütztes Dokumentenmanagement für den Privathaushalt. LocalDMS liest vorhandene Dokumentenordner (auch vom
+Lokales, KI-gestütztes Dokumentenmanagement für den Privathaushalt. HomeDMS liest vorhandene Dokumentenordner (auch vom
 NAS) **nur lesend** ein, erkennt Text per OCR, klassifiziert Dokumente mit einem Ollama-Endpunkt, macht alles per
 Volltext-, Tippfehler- und Bedeutungssuche auffindbar und beantwortet Fragen zu Ihren Unterlagen mit Quellenangaben.
 Eine Cloud ist nicht erforderlich; Dokumentinhalte werden an den konfigurierten Ollama-Endpunkt gesendet. Betreiben
 Sie diesen lokal, bleiben die KI-Anfragen auf Ihrem Rechner bzw. in Ihrem Netz.
 
-![Verarbeitungs- und Monitoring-Dashboard von LocalDMS](docs/images/localdms-dashboard.png)
+![Verarbeitungs- und Monitoring-Dashboard von HomeDMS](docs/images/homedms-dashboard.png)
 
 Das Dashboard zeigt laufende Verarbeitung, persistente Warteschlangen, Worker-Überwachung sowie OCR- und
 KI-Komponenten.
@@ -47,7 +47,7 @@ Performance-Benchmarks oder eine Zertifizierung zur Produktionsreife behauptet.
 
 ## Mit KI entwickelt
 
-LocalDMS ist auch ein Experiment moderner KI-gestützter Softwareentwicklung.
+HomeDMS ist auch ein Experiment moderner KI-gestützter Softwareentwicklung.
 
 Nach Einschätzung des ursprünglichen Autors wurden ungefähr 99 % der Implementierung mit GitHub Copilot und
 KI-Coding-Agents unter Verwendung von **Fusion** erzeugt. Dies ist eine persönliche Schätzung, keine automatisierte
@@ -67,7 +67,7 @@ Ollama-Laufzeitumgebung zur Dokumentklassifizierung und Einbettungserzeugung zu 
 ca. 1,7 GB für die Images (mit eigenem Ollama-Container ca. 7 GB) plus Platz für die KI-Modelle (`gemma4:e4b` 9,6 GB,
 `bge-m3` 1,2 GB) und Ihre Dokumente. Arbeitsspeicher: 16 GB empfohlen – `gemma4:e4b` belegt geladen ca. 9,6 GB,
 `bge-m3` 1,2 GB; mit dem kleineren `llama3.2:3b` (3,1 GB) genügen 8 GB. Ollama ist optional – ist keines vorhanden,
-startet LocalDMS einen eigenen Ollama-Container.
+startet HomeDMS einen eigenen Ollama-Container.
 
 ```bash
 cd localdms                       # Repository-Ordner
@@ -153,7 +153,7 @@ localdms/
 
 ## Sicherheitshinweis
 
-LocalDMS ist für das Heimnetz gedacht. Geben Sie den Port nicht ins Internet frei. Für Zugriff von unterwegs nutzen
+HomeDMS ist für das Heimnetz gedacht. Geben Sie den Port nicht ins Internet frei. Für Zugriff von unterwegs nutzen
 Sie ein VPN (z. B. WireGuard); für HTTPS im Heimnetz einen Reverse Proxy – Details in
 [docs/10-security.md](docs/10-security.md).
 
@@ -168,4 +168,4 @@ Sicherheitsmeldungen: [CONTRIBUTING.md](CONTRIBUTING.md) und [SECURITY.md](SECUR
 
 ## Lizenz
 
-LocalDMS steht unter der MIT-Lizenz. Siehe [LICENSE](LICENSE).
+HomeDMS steht unter der MIT-Lizenz. Siehe [LICENSE](LICENSE).

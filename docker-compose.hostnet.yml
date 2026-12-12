@@ -1,4 +1,4 @@
-# LocalDMS – Override: Web und Worker im Host-Netzwerk.
+# HomeDMS – Override: Web und Worker im Host-Netzwerk.
 #
 # Wann? Wenn Ollama auf dem Docker-Host nur an 127.0.0.1 lauscht (Standard der Linux-Installation von Ollama).
 # Container im Bridge-Netzwerk erreichen eine solche Instanz nicht; im Host-Netzwerk ist sie unter 127.0.0.1 erreichbar.

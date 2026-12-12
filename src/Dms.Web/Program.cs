@@ -57,6 +57,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 
 builder.Services.AddDataProtection()
+    // Technische Kennung aus Kompatibilitätsgründen stabil halten; sie ist kein sichtbarer Produktname.
     .SetApplicationName("LocalDMS")
     .PersistKeysToDbContext<DmsDbContext>();
 

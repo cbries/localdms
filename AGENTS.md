@@ -1,11 +1,11 @@
 # AGENTS.md – Hinweise für Entwickler und Coding Agents
 
-Diese Datei beschreibt, wie LocalDMS aufgebaut ist, wie man es baut und testet und welche Regeln bei Änderungen gelten.
+Diese Datei beschreibt, wie HomeDMS aufgebaut ist, wie man es baut und testet und welche Regeln bei Änderungen gelten.
 Nutzerdokumentation: [README.de.md](README.de.md), [README.md](README.md) und [docs/](docs/).
 
 ## Projektüberblick
 
-LocalDMS ist ein lokal betriebenes Dokumentenmanagementsystem für Privathaushalte: .NET 10 (LTS), ASP.NET Core Razor
+HomeDMS ist ein lokal betriebenes Dokumentenmanagementsystem für Privathaushalte: .NET 10 (LTS), ASP.NET Core Razor
 Pages + Minimal APIs, ein separater Worker-Prozess, PostgreSQL 17 mit pgvector, `pg_trgm` und `unaccent`, lokale KI
 über Ollama. Oberfläche und Meldungen sind deutsch.
 

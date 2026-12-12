@@ -2,7 +2,7 @@
 
 ## Überblick
 
-LocalDMS besteht aus einer Razor-Pages-Webanwendung, einem separaten Worker und PostgreSQL 17 mit pgvector. Beide
+HomeDMS besteht aus einer Razor-Pages-Webanwendung, einem separaten Worker und PostgreSQL 17 mit pgvector. Beide
 .NET-Prozesse greifen auf dieselbe Datenbank und denselben Datenordner zu. Ollama ist ein optionaler, lokal erreichbarer
 Dienst für Klassifizierung, Assistent und Embeddings. Import, OCR und klassische Suche funktionieren auch ohne Ollama.
 

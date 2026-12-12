@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LocalDMS – Wiederherstellung einer Sicherung von scripts/backup.sh (auch auf einem neuen Host).
+# HomeDMS – Wiederherstellung einer Sicherung von scripts/backup.sh (auch auf einem neuen Host).
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -13,7 +13,7 @@ Stellt Datenbank und Dateien aus einer Sicherung wieder her, z. B.:
   ./scripts/restore.sh backups/localdms-20250101-020000
 
 Ablauf: Web und Worker stoppen → aktuelle Datenbank vorsorglich sichern (pre-restore-*.dump) → Datenbank ersetzen →
-Dateien zurückkopieren (vorhandene Dateien bleiben erhalten) → LocalDMS starten (Migrationen laufen automatisch).
+Dateien zurückkopieren (vorhandene Dateien bleiben erhalten) → HomeDMS starten (Migrationen laufen automatisch).
 
 Neuer Host: Repository kopieren, ./scripts/install.sh --no-start ausführen (oder die .env aus der Sicherung
 übernehmen lassen), dann dieses Skript aufrufen.
@@ -42,7 +42,7 @@ done
 [[ -n "$backup" ]] || { usage >&2; exit 1; }
 
 backup="$(cd "$backup" 2>/dev/null && pwd -P)" || die "Sicherung nicht gefunden: $backup"
-[[ -f "$backup/manifest.json" && -f "$backup/database.dump" ]] || die "$backup ist keine LocalDMS-Sicherung (manifest.json/database.dump fehlen)."
+[[ -f "$backup/manifest.json" && -f "$backup/database.dump" ]] || die "$backup ist keine HomeDMS-Sicherung (manifest.json/database.dump fehlen)."
 
 dms_require_docker
 
@@ -75,8 +75,8 @@ actual="$(sha256sum "$backup/database.dump" | awk '{print $1}')"
 ok "Sicherung vom ${created:-unbekannt}, ${documents:-?} Dokumente, Prüfsumme in Ordnung."
 if [[ -n "$last_migration" && "$last_migration" != "null" ]]; then
   if ! compgen -G "$DMS_ROOT/src/Dms.Infrastructure/Data/Migrations/${last_migration}.cs" >/dev/null; then
-    warn "Die Sicherung stammt von einer neueren LocalDMS-Version (Migration $last_migration ist hier unbekannt)."
-    warn "Bitte zuerst LocalDMS aktualisieren (git pull, ./scripts/update.sh) und dann wiederherstellen."
+    warn "Die Sicherung stammt von einer neueren HomeDMS-Version (Migration $last_migration ist hier unbekannt)."
+    warn "Bitte zuerst HomeDMS aktualisieren (git pull, ./scripts/update.sh) und dann wiederherstellen."
     [[ $assume_yes -eq 1 ]] || confirm "Trotzdem fortfahren?" || die "Abgebrochen."
   fi
 fi
@@ -148,10 +148,10 @@ if (( ! skip_files )); then
 fi
 
 if (( start )); then
-  step "LocalDMS starten"
+  step "HomeDMS starten"
   dms_compose up -d
   health=0
   "$DMS_ROOT/scripts/healthcheck.sh" --wait 600 --quiet || health=$?
-  (( health < 2 )) || die "LocalDMS ist nach der Wiederherstellung nicht vollständig gestartet – docker compose logs web worker"
+  (( health < 2 )) || die "HomeDMS ist nach der Wiederherstellung nicht vollständig gestartet – docker compose logs web worker"
 fi
 ok "Wiederherstellung abgeschlossen."

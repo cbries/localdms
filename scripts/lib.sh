@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gemeinsame Hilfsfunktionen der LocalDMS-Betriebsskripte (wird per „source“ eingebunden, nicht direkt ausführen).
+# Gemeinsame Hilfsfunktionen der HomeDMS-Betriebsskripte (wird per „source“ eingebunden, nicht direkt ausführen).
 # Liest die Konfiguration aus .env (bzw. DMS_ENV_FILE), ohne die Datei als Shell-Code auszuführen.
 
 DMS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

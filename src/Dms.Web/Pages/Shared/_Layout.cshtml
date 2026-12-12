@@ -17,7 +17,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="request-verification-token" content="@token" />
-    <title>@(string.IsNullOrEmpty(title) ? "LocalDMS" : title + " · LocalDMS")</title>
+    <title>@(string.IsNullOrEmpty(title) ? "HomeDMS" : title + " · HomeDMS")</title>
     <link rel="icon" href="~/img/logo.svg" type="image/svg+xml" />
     <script src="~/js/theme-init.js" asp-append-version="true"></script>
     <link rel="stylesheet" href="~/lib/fontawesome/css/fontawesome.min.css" />
@@ -34,7 +34,7 @@
     <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900" aria-label="Hauptnavigation">
         <div class="flex h-16 items-center gap-3 px-5">
             <img src="~/img/logo.svg" alt="" class="size-8" />
-            <a href="/" class="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">LocalDMS</a>
+            <a href="/" class="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">HomeDMS</a>
         </div>
         <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-2">
             <a class="@NavClass("/")" href="/"><i class="fa-solid fa-house"></i>Start</a>

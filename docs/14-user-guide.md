@@ -1,12 +1,12 @@
 # 14 Benutzerhandbuch
 
-Dieses Handbuch erklärt die tägliche Arbeit mit LocalDMS – für alle im Haushalt, die Dokumente ablegen, suchen und
-prüfen, und für die Person, die LocalDMS verwaltet. Technische Vorkenntnisse brauchen Sie nicht.
+Dieses Handbuch erklärt die tägliche Arbeit mit HomeDMS – für alle im Haushalt, die Dokumente ablegen, suchen und
+prüfen, und für die Person, die HomeDMS verwaltet. Technische Vorkenntnisse brauchen Sie nicht.
 
-LocalDMS läuft vollständig bei Ihnen zu Hause. Dokumente, Texterkennung, Suche und KI bleiben auf Ihrem Rechner; nichts
-wird in eine Cloud übertragen. Wie LocalDMS installiert wird, beschreibt [3 Installation](03-installation.md).
+HomeDMS läuft vollständig bei Ihnen zu Hause. Dokumente, Texterkennung, Suche und KI bleiben auf Ihrem Rechner; nichts
+wird in eine Cloud übertragen. Wie HomeDMS installiert wird, beschreibt [3 Installation](03-installation.md).
 
-**So funktioniert es in einem Satz:** Sie laden Dokumente hoch oder legen sie in einen Ordner. LocalDMS liest den Text
+**So funktioniert es in einem Satz:** Sie laden Dokumente hoch oder legen sie in einen Ordner. HomeDMS liest den Text
 (bei Scans per Texterkennung), schlägt mit lokaler KI Titel, Typ, Kategorie und Absender vor und macht alles
 durchsuchbar. Sie prüfen die Vorschläge im Posteingang und finden später alles über die Suche oder den Assistenten.
 
@@ -33,7 +33,7 @@ Begriffe in „Anführungszeichen“ sind Beschriftungen aus der Oberfläche. We
 
 ### Ersteinrichtung
 
-Beim allerersten Aufruf öffnet LocalDMS den Assistenten „Willkommen bei LocalDMS“. Alle Angaben lassen sich später
+Beim allerersten Aufruf öffnet HomeDMS den Assistenten „Willkommen bei HomeDMS“. Alle Angaben lassen sich später
 unter **Einstellungen** ändern.
 
 Für die Ersteinrichtung ist ein einmaliger Einrichtungscode erforderlich. Den Link mit Code zeigt `install.sh` am
@@ -45,10 +45,10 @@ abschließen. Nach der Anlage des Administrators wird der Code ungültig.
    - Der Benutzername ist mit `admin` vorbelegt. Erlaubt sind 3–64 Zeichen aus Buchstaben, Ziffern und `.` `_` `@` `-`.
    - Das Passwort braucht mindestens 10 Zeichen, davon mindestens 4 verschiedene. Eine Passphrase aus mehreren Wörtern
      ist sicher und gut zu merken.
-2. **„Vorhandene Ordner einbinden“**: Haken Sie die freigegebenen Ordner an, die LocalDMS als Archiv übernehmen soll.
-   - Eingebundene Ordner werden nur **gelesen**. LocalDMS verändert, verschiebt oder löscht dort keine Dateien.
+2. **„Vorhandene Ordner einbinden“**: Haken Sie die freigegebenen Ordner an, die HomeDMS als Archiv übernehmen soll.
+   - Eingebundene Ordner werden nur **gelesen**. HomeDMS verändert, verschiebt oder löscht dort keine Dateien.
    - Jeder Ordner wird als Quelle „Archiv <Ordnername>“ angelegt und sofort durchsucht.
-   - Zusätzlich überwacht LocalDMS immer den Eingangsordner (siehe [14.3](#143-dokumente-hinzufügen)).
+   - Zusätzlich überwacht HomeDMS immer den Eingangsordner (siehe [14.3](#143-dokumente-hinzufügen)).
 3. **„Lokale KI (Ollama)“**: Mit „KI-Funktionen aktivieren (Klassifizierung, Zusammenfassung, semantische Suche,
    Assistent)“ schalten Sie die KI ein.
    - Sind bereits Modelle installiert, wählen Sie „Sprachmodell“ und „Embedding-Modell (semantische Suche)“ oder lassen
@@ -155,13 +155,13 @@ Hochladen dürfen Benutzer und Administratoren. Es gibt drei Wege:
 
 1. Klicken Sie oben auf „Hochladen“ oder drücken Sie die Taste `u`.
 2. Ziehen Sie Dateien per Drag & Drop an eine beliebige Stelle der Seite. Es erscheint „Dateien hier ablegen“.
-3. Ziehen Sie ganze **Ordner** auf die Seite. LocalDMS übernimmt auch alle Unterordner.
+3. Ziehen Sie ganze **Ordner** auf die Seite. HomeDMS übernimmt auch alle Unterordner.
 
 Gut zu wissen:
 
 - **Ignorierte Dateien:** Versteckte Dateien (Name beginnt mit `.`), Office-Sperrdateien (`~$…`) sowie `thumbs.db` und
   `desktop.ini` werden übersprungen.
-- **Große Mengen:** Bei mehr als 100 Dateien fragt LocalDMS nach. Für große Bestände ist ein eingebundener Ordner
+- **Große Mengen:** Bei mehr als 100 Dateien fragt HomeDMS nach. Für große Bestände ist ein eingebundener Ordner
   meist besser geeignet, weil die Dateien dann nicht kopiert werden (siehe unten).
 - **Fortschritt:** Das Fenster „Uploads“ zeigt jede Datei mit Prozentangabe und danach ihr Ergebnis:
 
@@ -172,29 +172,29 @@ Gut zu wissen:
   | „Wiederhergestellt“ | Das Dokument lag im Papierkorb und wurde zurückgeholt |
   | „Abgelehnt“ | Nicht übernommen, z. B. weil das Format nicht unterstützt wird oder die Datei leer oder zu groß ist |
   | „Fehler“ | Die Übertragung ist fehlgeschlagen; laden Sie die Datei erneut hoch |
-- **Abschluss:** Am Ende meldet LocalDMS „N Dateien hochgeladen: N neu, N bereits vorhanden, N fehlgeschlagen. Die
+- **Abschluss:** Am Ende meldet HomeDMS „N Dateien hochgeladen: N neu, N bereits vorhanden, N fehlgeschlagen. Die
   Verarbeitung (Text, OCR, KI) läuft im Hintergrund.“
 - **Seite offen lassen:** Lassen Sie die Seite offen, bis alle Uploads fertig sind. Der Browser warnt, wenn Sie sie
   vorher verlassen.
 - **Größenlimit:** Die Obergrenze je Datei legt der Administrator fest („Maximale Dateigröße“, Standard 250 MB).
 
 Hochgeladene Dateien liegen sicher im DMS-Speicher (Quelle „Uploads“). Ob eine Datei schon vorhanden ist, erkennt
-LocalDMS am Inhalt, nicht am Dateinamen.
+HomeDMS am Inhalt, nicht am Dateinamen.
 
 ### Eingangsordner
 
-Dateien, die Sie in den **Eingangsordner** legen, übernimmt LocalDMS automatisch. In der Standardinstallation ist das
-`./data/inbox` im LocalDMS-Verzeichnis; den genauen Pfad zeigt **Einstellungen → System & Wartung** unter
+Dateien, die Sie in den **Eingangsordner** legen, übernimmt HomeDMS automatisch. In der Standardinstallation ist das
+`./data/inbox` im HomeDMS-Verzeichnis; den genauen Pfad zeigt **Einstellungen → System & Wartung** unter
 „Speicherorte“ (Eintrag „Eingang“).
 
-Der Ordner eignet sich als Ziel für Scanner oder Mailprogramm. LocalDMS legt von jeder Datei eine eigene Kopie an.
+Der Ordner eignet sich als Ziel für Scanner oder Mailprogramm. HomeDMS legt von jeder Datei eine eigene Kopie an.
 Standardmäßig bleibt die Datei im Eingangsordner liegen. Ein Administrator kann einstellen, dass sie nach dem Import in
 den Unterordner `processed` verschoben wird.
 
 ### Eingebundene Archivordner
 
 Ihren vorhandenen Bestand – etwa einen Ordner auf dem NAS – bindet ein Administrator unter **Einstellungen → Quellen**
-ein (siehe [14.11](#1411-administration)). LocalDMS liest diese Ordner nur, die Originale bleiben unverändert an ihrem
+ein (siehe [14.11](#1411-administration)). HomeDMS liest diese Ordner nur, die Originale bleiben unverändert an ihrem
 Ort. Neue und geänderte Dateien werden automatisch erkannt.
 
 ### Unterstützte Formate
@@ -212,7 +212,7 @@ Ort. Neue und geänderte Dateien werden automatisch erkannt.
 
 Jedes Dokument durchläuft im Hintergrund mehrere Schritte. Den Stand sehen Sie in der Liste und in der Statusanzeige.
 
-1. **Text und OCR.** LocalDMS liest den Text aus. Gescannte Seiten ohne Text werden per Texterkennung erfasst.
+1. **Text und OCR.** HomeDMS liest den Text aus. Gescannte Seiten ohne Text werden per Texterkennung erfasst.
    Danach ist das Dokument „Durchsuchbar“.
 2. **KI-Analyse.** Die lokale KI schlägt Titel, Dokumenttyp, Kategorie, Absender, Datum, Betrag, Tags, eine
    Zusammenfassung und die Steuerrelevanz vor.
@@ -220,7 +220,7 @@ Jedes Dokument durchläuft im Hintergrund mehrere Schritte. Den Stand sehen Sie 
 
 Sind alle Schritte erledigt, steht das Dokument auf „Fertig“. Finden und öffnen können Sie es aber schon nach
 Schritt 1. Die KI-Analyse braucht ohne Grafikkarte mit dem Standardmodell oft ein bis zweieinhalb Minuten je Dokument.
-Läuft die KI gerade nicht, holt LocalDMS diese Schritte später automatisch nach. Technische Einzelheiten stehen in
+Läuft die KI gerade nicht, holt HomeDMS diese Schritte später automatisch nach. Technische Einzelheiten stehen in
 [6 Dokumentverarbeitung](06-document-processing.md).
 
 ## 14.4 Suchen und Finden
@@ -266,7 +266,7 @@ Suchbegriffe spielt keine Rolle; nur `ODER` bzw. `OR` schreiben Sie groß.
 **Kennungen:** Sie können direkt nach IBAN, Rechnungs-, Kunden- oder Vertragsnummer suchen. Auch Beträge wie `1.234,56`
 und Datumsangaben wie `31.12.2024` funktionieren. Solche Treffer tragen das Merkmal „Kennung“.
 
-**Tippfehler:** Im Modus „Intelligent“ findet LocalDMS auch ähnliche Schreibweisen. Bei wenigen genauen Treffern
+**Tippfehler:** Im Modus „Intelligent“ findet HomeDMS auch ähnliche Schreibweisen. Bei wenigen genauen Treffern
 schlägt es eine Korrektur vor („Meinten Sie: …?“).
 
 **Ausschlüsse** entfernen genau die Treffer, die der ausgeschlossene Begriff selbst exakt findet. Ein Code wie
@@ -333,7 +333,7 @@ Ein Klick auf ein Dokument öffnet die Detailansicht: links die Vorschau, rechts
   - Eingabetaste springt zum nächsten Treffer, Umschalt+Eingabetaste zum vorherigen, Esc leert das Feld.
   - Kommen Sie aus einer Suche, ist das Feld mit Ihren Suchbegriffen vorbelegt.
 - **Bilder** werden direkt angezeigt. Bei anderen Formaten sehen Sie den erkannten Text.
-- **Passwortgeschützte PDFs:** LocalDMS kann sie nicht anzeigen; laden Sie in diesem Fall das Original herunter.
+- **Passwortgeschützte PDFs:** HomeDMS kann sie nicht anzeigen; laden Sie in diesem Fall das Original herunter.
 
 Über das Menü „Datei“ laden Sie herunter:
 
@@ -373,7 +373,7 @@ Gespeichert wird mit „Speichern“ oder `Strg+S`. Solange etwas ungespeichert 
 die diesen Schutz aufhebt, gibt es nicht; ändern Sie das Feld bei Bedarf einfach erneut von Hand.
 
 **Für künftige Dokumente merken:** Ändern Sie Typ oder Kategorie eines Dokuments mit Absender, können Sie vor dem
-Speichern „Typ/Kategorie für diesen Absender merken“ anhaken. LocalDMS legt dann eine Regel an, und künftige Dokumente
+Speichern „Typ/Kategorie für diesen Absender merken“ anhaken. HomeDMS legt dann eine Regel an, und künftige Dokumente
 dieses Absenders werden automatisch so eingeordnet (siehe [14.7](#147-kategorien-und-regeln)).
 
 ### Erkannte Angaben und Belege
@@ -406,7 +406,7 @@ geprüft – bitte sehen Sie sich gelb markierte Angaben genauer an.
 Der **Posteingang** sammelt neu importierte Dokumente und Dokumente, deren KI-Vorschläge geprüft werden sollten – also
 alles, was noch nicht „Geprüft“ ist, neueste zuerst.
 
-Als „Prüfung nötig“ markiert LocalDMS ein Dokument, wenn
+Als „Prüfung nötig“ markiert HomeDMS ein Dokument, wenn
 
 - die KI sich unsicher ist (Sicherheit unter der „Prüfschwelle“, Standard 60 %),
 - einzelne Angaben nicht im Text belegt sind oder
@@ -425,11 +425,11 @@ auch in der Liste und im Dokument selbst gekennzeichnet. Prüfen Sie die Vorlage
 
 1. Klicken Sie auf „Prüfung starten“. Das erste Dokument öffnet sich im Prüfmodus.
 2. Kontrollieren Sie Vorschau und Angaben und korrigieren Sie, was nicht stimmt.
-3. Klicken Sie „Bestätigen & weiter“ oder drücken Sie `Strg+Enter`. LocalDMS speichert, markiert als geprüft und
+3. Klicken Sie „Bestätigen & weiter“ oder drücken Sie `Strg+Enter`. HomeDMS speichert, markiert als geprüft und
    öffnet das nächste Dokument.
 4. Mit `j` und `k` (oder den Pfeilen oben) blättern Sie, ohne zu bestätigen.
 
-Ist alles erledigt, meldet LocalDMS „Geschafft – der Posteingang ist leer.“
+Ist alles erledigt, meldet HomeDMS „Geschafft – der Posteingang ist leer.“
 
 **Ohne Öffnen bestätigen:** „Bestätigen“ an einem Eintrag übernimmt die Vorschläge unverändert. Die Meldung „Als geprüft
 markiert.“ bietet „Rückgängig“ an.
@@ -476,7 +476,7 @@ Quellenangabe. Für ausformulierte Antworten braucht er eingerichtete KI.
 
 Über **Fragen** auf einer Dokumentdetailseite können Sie direkt zu diesem Dokument fragen. In der Dokumentliste können
 Sie mehrere Dokumente auswählen und **Assistent fragen** wählen. Der gemeinsame Umfang ist auf 100 Dokumente
-begrenzt; bei einer größeren Auswahl fragt LocalDMS nach, bevor die ersten 100 verwendet werden.
+begrenzt; bei einer größeren Auswahl fragt HomeDMS nach, bevor die ersten 100 verwendet werden.
 
 ### Gute Fragen
 
@@ -490,7 +490,7 @@ Die Seite schlägt Beispiele vor, etwa:
 Tipps:
 
 - Nennen Sie Thema, Absender und Zeitraum („2024“, „letztes Jahr“, „dieses Jahr“).
-- Fragen nach Summen („Wie viel …“, „insgesamt“) und Anzahlen („Wie viele …“) rechnet LocalDMS **direkt aus der
+- Fragen nach Summen („Wie viel …“, „insgesamt“) und Anzahlen („Wie viele …“) rechnet HomeDMS **direkt aus der
   Datenbank** aus, nicht die KI.
 - Eine Frage pro Nachricht liefert die besten Antworten. Rückfragen im selben Gespräch sind möglich.
 
@@ -561,7 +561,7 @@ Was Sie hier festlegen, ist wie eine manuelle Korrektur vor späteren KI-Auswert
 
 ## 14.10 Verarbeitung beobachten
 
-**Verarbeitung** zeigt, woran LocalDMS gerade arbeitet. Neben der Überschrift steht der Zustand der Verbindung: „Live“
+**Verarbeitung** zeigt, woran HomeDMS gerade arbeitet. Neben der Überschrift steht der Zustand der Verbindung: „Live“
 bedeutet, dass sich die Anzeige selbst aktualisiert. „Pausiert“ heißt dort nur, dass der Browser-Tab im Hintergrund
 liegt; „Getrennt“, dass der Server gerade nicht erreichbar ist.
 
@@ -602,7 +602,7 @@ Hier binden Sie Ordner ein. Es gibt drei Arten:
 | Art (Anzeige) | Zweck |
 |---|---|
 | „Archiv (nur lesen)“ | Vorhandener Bestand, z. B. auf dem NAS. Dateien bleiben unverändert an ihrem Ort |
-| „Eingangsordner“ | Für neue Dokumente, z. B. Scanner-Ablage. LocalDMS legt eine eigene Kopie an |
+| „Eingangsordner“ | Für neue Dokumente, z. B. Scanner-Ablage. HomeDMS legt eine eigene Kopie an |
 | „Verwaltet (Uploads)“ | Speicher für hochgeladene Dateien, wird automatisch verwaltet |
 
 **Neue Quelle anlegen:**
@@ -626,9 +626,9 @@ Hier binden Sie Ordner ein. Es gibt drei Arten:
   Scan.
 - „Jetzt scannen“ startet einen Durchlauf von Hand.
 - „Deaktivieren“ pausiert eine Quelle. „Quelle entfernen“ löscht keine Dateien: Dokumente, die nur in dieser Quelle
-  liegen, kommen in den Papierkorb. Wird die Quelle später erneut angelegt, ordnet LocalDMS sie wieder zu.
+  liegen, kommen in den Papierkorb. Wird die Quelle später erneut angelegt, ordnet HomeDMS sie wieder zu.
 - **Ordner nicht erreichbar** (z. B. NAS aus): Die Dokumente bleiben erhalten und werden nicht als fehlend markiert.
-- **Datei gelöscht:** Fehlt eine einzelne Datei, markiert LocalDMS den Fundort als „fehlt“; taucht sie wieder auf, wird
+- **Datei gelöscht:** Fehlt eine einzelne Datei, markiert HomeDMS den Fundort als „fehlt“; taucht sie wieder auf, wird
   sie neu zugeordnet.
 - **Quarantäne:** Abgelehnte Eingangsdateien (etwa zu groß oder beschädigt) landen nur dann in der Quarantäne, wenn
   der Eingang nach dem Import in den Ordner `processed` verschoben wird. Dateien aus Archivquellen werden nicht auf
@@ -644,7 +644,7 @@ Hier binden Sie Ordner ein. Es gibt drei Arten:
 - **„Installierte Modelle“:** alle vorhandenen Modelle.
 - **„Modell herunterladen“:** Empfohlene Modelle laden Sie mit „Laden“. Für jedes andere Modell aus der
   Ollama-Bibliothek bestätigen Sie ausdrücklich, dass Sie es herunterladen möchten (typisch 0,3–10 GB). Ohne Ihre
-  Bestätigung lädt LocalDMS nichts herunter. Der Download läuft im Hintergrund weiter.
+  Bestätigung lädt HomeDMS nichts herunter. Der Download läuft im Hintergrund weiter.
 
 Mehr dazu steht in [9 Lokale KI und Ollama](09-local-ai-and-ollama.md).
 
@@ -776,7 +776,7 @@ Nein. Ist ein Ordner nicht erreichbar, bleiben alle Dokumente erhalten. Nur das 
 wenn der Ordner erreichbar ist – es sei denn, für die Quelle ist „Sicherheitskopie im DMS ablegen“ aktiv.
 
 **Ich habe eine Datei doppelt hochgeladen.**
-Das ist kein Problem: LocalDMS erkennt identische Inhalte und meldet „Bereits vorhanden“.
+Das ist kein Problem: HomeDMS erkennt identische Inhalte und meldet „Bereits vorhanden“.
 
 **Die Suche findet nichts.**
 Prüfen Sie:

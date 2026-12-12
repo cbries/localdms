@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for considering a contribution to LocalDMS. The user interface and most project documentation are in German;
+Thank you for considering a contribution to HomeDMS. The user interface and most project documentation are in German;
 code identifiers and API names are in English.
 
 ## Before opening a pull request

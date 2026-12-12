@@ -1,6 +1,6 @@
 # Performance Methodology
 
-No public LocalDMS benchmark result is currently certified. This document defines the required method for future
+No public HomeDMS benchmark result is currently certified. This document defines the required method for future
 measurements.
 
 ## Required metadata

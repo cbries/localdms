@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LocalDMS – Zustandsprüfung: Container, Weboberfläche, Datenbank, Worker, Ollama, Speicherplatz, Sicherung.
+# HomeDMS – Zustandsprüfung: Container, Weboberfläche, Datenbank, Worker, Ollama, Speicherplatz, Sicherung.
 # Exit-Code: 0 = alles in Ordnung, 1 = Warnungen, 2 = Fehler.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -9,7 +9,7 @@ usage() {
   cat <<'EOF'
 Verwendung: ./scripts/healthcheck.sh [Optionen]
 
-Prüft, ob LocalDMS vollständig läuft, und gibt Hinweise zur Behebung.
+Prüft, ob HomeDMS vollständig läuft, und gibt Hinweise zur Behebung.
 
 Optionen:
   --wait SEKUNDEN   Zuerst bis zu SEKUNDEN warten, bis Web und Worker bereit sind (z. B. nach dem Start).

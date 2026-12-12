@@ -2,7 +2,7 @@
 
 ## Intended environment
 
-LocalDMS is intended for a trusted home or private network. It is not documented or tested as a public Internet
+HomeDMS is intended for a trusted home or private network. It is not documented or tested as a public Internet
 application.
 
 ## Trust boundaries

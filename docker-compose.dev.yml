@@ -1,4 +1,4 @@
-# LocalDMS – Override für die Entwicklung: PostgreSQL auf 127.0.0.1 veröffentlichen.
+# HomeDMS – Override für die Entwicklung: PostgreSQL auf 127.0.0.1 veröffentlichen.
 #
 # Damit laufen Web und Worker direkt per „dotnet run“ gegen die Datenbank im Container:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres

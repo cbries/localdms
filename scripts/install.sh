@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LocalDMS – Ersteinrichtung und Start.
+# HomeDMS – Ersteinrichtung und Start.
 # Erzeugt .env (mit sicherem Zufallspasswort), erkennt Ollama und SELinux, legt die Ordner an und startet die Container.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -9,7 +9,7 @@ usage() {
   cat <<'EOF'
 Verwendung: ./scripts/install.sh [Optionen]
 
-Richtet LocalDMS ein und startet es. Mehrfach ausführbar: eine vorhandene .env bleibt unverändert.
+Richtet HomeDMS ein und startet es. Mehrfach ausführbar: eine vorhandene .env bleibt unverändert.
 
 Optionen:
   --data DIR        Datenordner (Standard: ./data). Hier liegen Originale, OCR-PDFs, Vorschauen und der Eingang.
@@ -50,7 +50,7 @@ if ! printf '%s\n%s\n' "2.24.0" "$compose_version" | sort -V -C; then
   die "Docker Compose $compose_version ist zu alt – benötigt wird mindestens 2.24 (Paket docker-compose-plugin aktualisieren)."
 fi
 ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null), Compose $compose_version"
-[[ -f "$DMS_ROOT/docker-compose.yml" ]] || die "docker-compose.yml nicht gefunden – bitte das Skript aus dem LocalDMS-Ordner starten."
+[[ -f "$DMS_ROOT/docker-compose.yml" ]] || die "docker-compose.yml nicht gefunden – bitte das Skript aus dem HomeDMS-Ordner starten."
 
 # Benutzer, unter dem Web und Worker laufen: der aufrufende Benutzer (auch bei sudo).
 run_uid="$(id -u)" run_gid="$(id -g)"
@@ -256,7 +256,7 @@ health=0
 "$DMS_ROOT/scripts/healthcheck.sh" --wait 600 --quiet || health=$?
 if (( health >= 2 )); then
   "$DMS_ROOT/scripts/healthcheck.sh" || true
-  die "LocalDMS ist nicht vollständig gestartet. Details: docker compose logs web worker"
+  die "HomeDMS ist nicht vollständig gestartet. Details: docker compose logs web worker"
 fi
 ok "Alle Dienste laufen."
 (( health == 0 )) || info "   Die Hinweise oben sind nicht kritisch – Details jederzeit mit ./scripts/healthcheck.sh"
@@ -288,7 +288,7 @@ fi
 
 cat <<EOF
 
-${C_BOLD}LocalDMS läuft.${C_RESET}
+${C_BOLD}HomeDMS läuft.${C_RESET}
 
   Weboberfläche:  ${urls[*]}
 EOF
