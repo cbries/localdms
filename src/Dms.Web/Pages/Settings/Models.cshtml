@@ -1,0 +1,224 @@
+@page
+@model Dms.Web.Pages.Settings.ModelsModel
+@using Dms.Infrastructure.Ai
+@{
+    ViewData["Title"] = "KI-Modelle";
+    ViewData["SettingsTab"] = "models";
+    var installed = Model.Installed;
+    var text = installed.Where(m => m.SupportsCompletion && !m.SupportsEmbedding).ToList();
+    var vision = installed.Where(m => m.SupportsVision).ToList();
+    var embedding = installed.Where(m => m.SupportsEmbedding).ToList();
+    var activePulls = Model.Pulls.Where(p => !p.Done || p.FinishedAt > DateTimeOffset.UtcNow.AddMinutes(-30)).ToList();
+
+    async Task RoleRow(string field, string label, string description, string? configured, string? resolved, List<OllamaModelDetails> options, string emptyLabel)
+    {
+        await Task.CompletedTask;
+        var configuredMissing = !string.IsNullOrWhiteSpace(configured) && !installed.Any(m => ModelRecommender.SameModel(m.Name, configured));
+        <tr>
+            <td class="align-top">
+                <label for="sel-@field" class="font-medium">@label</label>
+                <p class="muted text-xs">@description</p>
+            </td>
+            <td class="align-top">
+                <select id="sel-@field" name="@field" class="select">
+                    <option value="" selected="@string.IsNullOrWhiteSpace(configured)">@emptyLabel</option>
+                    @if (configuredMissing)
+                    {
+                        <option value="@configured" selected>@configured (nicht installiert)</option>
+                    }
+                    @foreach (var m in options)
+                    {
+                        <option value="@m.Name" selected="@(!configuredMissing && !string.IsNullOrWhiteSpace(configured) && ModelRecommender.SameModel(m.Name, configured))">@m.Name@(m.ParameterSize is { } ps ? $" · {ps}" : null)</option>
+                    }
+                </select>
+            </td>
+            <td class="align-top text-sm">
+                @if (resolved is not null)
+                {
+                    <span class="font-medium">@resolved</span>
+                    @if (string.IsNullOrWhiteSpace(configured)) { <span class="badge badge-gray ml-1">automatisch</span> }
+                }
+                else
+                {
+                    <span class="text-amber-700 dark:text-amber-300"><i class="fa-solid fa-triangle-exclamation mr-1"></i>nicht verfügbar</span>
+                }
+            </td>
+        </tr>
+    }
+}
+
+<div class="space-y-5">
+    <partial name="_SettingsNav" />
+
+    <section class="card" aria-labelledby="ollama-title">
+        <div class="card-body flex flex-wrap items-center gap-4">
+            <span class="flex size-11 items-center justify-center rounded-xl @(Model.Status.Available ? "bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300" : "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300")"><i class="fa-solid fa-microchip text-xl"></i></span>
+            <div class="min-w-0 flex-1">
+                <h2 class="font-semibold" id="ollama-title">Ollama @(Model.Status.Available ? "verbunden" : "nicht erreichbar")</h2>
+                <p class="muted text-sm">
+                    <code>@Model.Status.BaseUrl</code>
+                    @if (Model.Status.Version is { } v) { <span> · Version @v</span> }
+                    · @installed.Count Modell(e) installiert
+                    @if (Model.Running.Count > 0) { <span> · geladen: @string.Join(", ", Model.Running.Select(r => r.Name))</span> }
+                </p>
+                @if (!Model.Status.Available) { <p class="mt-1 text-sm text-red-700 dark:text-red-300">@Model.Status.Error</p> }
+                @if (Model.LoadError is not null) { <p class="mt-1 text-sm text-red-700 dark:text-red-300">@Model.LoadError</p> }
+            </div>
+            <div class="flex gap-2">
+                <a href="/Settings#sec-ollama" class="btn btn-ghost btn-sm"><i class="fa-solid fa-gear"></i>Verbindung</a>
+                <a href="/Settings/Models" class="btn btn-secondary btn-sm"><i class="fa-solid fa-arrows-rotate"></i>Aktualisieren</a>
+            </div>
+        </div>
+        @if (!Model.AiEnabled)
+        {
+            <p class="alert alert-warning mx-5 mb-4 text-sm"><i class="fa-solid fa-power-off"></i><span>Die KI-Funktionen sind in den <a class="underline" href="/Settings#sec-ai">allgemeinen Einstellungen</a> ausgeschaltet.</span></p>
+        }
+    </section>
+
+    @if (Model.Recommendation is { Notes.Count: > 0 } rec)
+    {
+        <div class="alert alert-info text-sm">
+            <i class="fa-solid fa-lightbulb"></i>
+            <ul class="space-y-0.5">@foreach (var note in rec.Notes) { <li>@note</li> }</ul>
+        </div>
+    }
+
+    <section class="card @(activePulls.Count == 0 ? "hidden" : null)" aria-labelledby="pulls-title" data-pulls-card>
+        <div class="card-header"><h2 class="card-title" id="pulls-title"><i class="fa-solid fa-download mr-1.5 text-brand-600"></i>Downloads</h2></div>
+        <ul class="card-body space-y-3" data-pulls>
+            @foreach (var pull in activePulls)
+            {
+                <li data-pull="@pull.Model">
+                    <div class="flex items-center justify-between gap-2 text-sm">
+                        <span class="font-medium">@pull.Model</span>
+                        <span class="@(pull.Error is not null ? "text-red-600 dark:text-red-400" : "muted")" data-pull-status>@(pull.Error ?? pull.Status)@(pull.Percent is { } pc && !pull.Done ? $" · {pc:0.#} %" : null)</span>
+                    </div>
+                    <div class="progress mt-1"><span style="width:@((pull.Percent ?? 0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%" data-pull-bar></span></div>
+                </li>
+            }
+        </ul>
+    </section>
+
+    @if (Model.Status.Available)
+    {
+        <section class="card" aria-labelledby="roles-title">
+            <div class="card-header">
+                <h2 class="card-title" id="roles-title"><i class="fa-solid fa-sliders mr-1.5 text-brand-600"></i>Modellauswahl</h2>
+            </div>
+            <form method="post" asp-page-handler="Select">
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead><tr><th class="w-[38%]">Aufgabe</th><th>Modell</th><th>Wird verwendet</th></tr></thead>
+                        <tbody>
+                            @{ await RoleRow("Classification", "Analyse & Klassifizierung", "Dokumenttyp, Absender, Datum, Beträge, Tags, Steuerrelevanz.", Model.Configured.Classification, Model.Resolved.Classification, text, "Automatisch (beste Wahl)"); }
+                            @{ await RoleRow("Extraction", "Datenextraktion", "Strukturierte Felder (z. B. Rechnungsnummer, IBAN).", Model.Configured.Extraction, Model.Resolved.Extraction, text, "Wie Analyse"); }
+                            @{ await RoleRow("Chat", "Assistent", "Beantwortet Fragen zu Ihren Dokumenten.", Model.Configured.Chat, Model.Resolved.Chat, text, "Wie Analyse"); }
+                            @{ await RoleRow("Vision", "Bildverständnis", "Liest Seitenbilder bei schlechter Texterkennung.", Model.Configured.Vision, Model.Resolved.Vision, vision, "Automatisch"); }
+                            @{ await RoleRow("Embedding", "Embeddings", "Semantische Suche und Quellen für den Assistenten.", Model.Configured.Embedding, Model.Resolved.Embedding, embedding, "Automatisch"); }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+                    <p class="muted max-w-xl text-xs">
+                        „Automatisch“ wählt aus den installierten Modellen anhand der Vorzugsliste und der Modellgröße. Ein Wechsel des Embedding-Modells
+                        berechnet die Embeddings aller Dokumente im Hintergrund neu.
+                        @if (Model.Coverage is { } cov && cov.Documents > 0)
+                        {
+                            <span class="block mt-1">Aktuell: @Ui.Number(cov.EmbeddedDocuments) von @Ui.Number(cov.Documents) Dokumenten eingebettet@(cov.ActiveModel is not null ? $" ({cov.ActiveModel})" : null).</span>
+                        }
+                    </p>
+                    <button type="submit" class="btn btn-primary" data-busy-label="Speichere …"><i class="fa-solid fa-floppy-disk"></i>Auswahl speichern</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="card" aria-labelledby="installed-title">
+            <div class="card-header"><h2 class="card-title" id="installed-title"><i class="fa-solid fa-cubes mr-1.5 text-brand-600"></i>Installierte Modelle</h2></div>
+            @if (installed.Count == 0)
+            {
+                <p class="card-body muted text-sm">In Ollama sind noch keine Modelle installiert. Laden Sie unten ein Sprach- und ein Embedding-Modell herunter.</p>
+            }
+            else
+            {
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead><tr><th>Name</th><th>Parameter</th><th class="text-right">Größe</th><th class="text-right">Kontext</th><th>Fähigkeiten</th><th>Verwendet für</th></tr></thead>
+                        <tbody>
+                            @foreach (var m in installed)
+                            {
+                                <tr>
+                                    <td class="font-medium">
+                                        @m.Name
+                                        @if (Model.IsLoaded(m.Name)) { <span class="badge badge-green ml-1" title="Aktuell im (V)RAM geladen"><i class="fa-solid fa-bolt"></i>geladen</span> }
+                                        @if (m.Family is not null) { <span class="muted block text-xs">@m.Family</span> }
+                                    </td>
+                                    <td>@(m.ParameterSize ?? "–")</td>
+                                    <td class="text-right tabular-nums">@Ui.Size(m.SizeBytes)</td>
+                                    <td class="text-right tabular-nums">@(m.ContextLength is { } ctx ? Ui.Number(ctx) : "–")</td>
+                                    <td>
+                                        <div class="flex flex-wrap gap-1">
+                                            @if (m.SupportsCompletion && !m.SupportsEmbedding) { <span class="badge badge-blue">Text</span> }
+                                            @if (m.SupportsVision) { <span class="badge badge-purple">Bild</span> }
+                                            @if (m.SupportsEmbedding) { <span class="badge badge-green">Embedding</span> }
+                                            @if (m.SupportsThinking) { <span class="badge badge-gray">Denkmodus</span> }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="flex flex-wrap gap-1">@foreach (var use in Model.UsedFor(m.Name)) { <span class="badge badge-yellow">@use</span> }</div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="card" aria-labelledby="pull-title">
+            <div class="card-header"><h2 class="card-title" id="pull-title"><i class="fa-solid fa-cloud-arrow-down mr-1.5 text-brand-600"></i>Modell herunterladen</h2></div>
+            <div class="card-body space-y-4">
+                @if (Model.Suggestions.Count > 0)
+                {
+                    <div>
+                        <p class="label">Empfohlen</p>
+                        <ul class="grid gap-2 md:grid-cols-2">
+                            @foreach (var s in Model.Suggestions)
+                            {
+                                <li class="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                                    <i class="fa-solid @(s.Embedding ? "fa-diagram-project" : "fa-comment-dots") text-brand-600"></i>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="font-medium">@s.Name</p>
+                                        <p class="muted text-xs">@s.Description</p>
+                                    </div>
+                                    <form method="post" asp-page-handler="Pull">
+                                        <input type="hidden" name="model" value="@s.Name" />
+                                        <input type="hidden" name="confirm" value="true" />
+                                        <button type="submit" class="btn btn-secondary btn-sm" data-confirm="Modell „@s.Name“ jetzt herunterladen? Der Download kann je nach Verbindung einige Minuten dauern und belegt Speicherplatz auf dem Ollama-Host."><i class="fa-solid fa-download"></i>Laden</button>
+                                    </form>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+                <form method="post" asp-page-handler="Pull" class="space-y-2">
+                    <label class="label" for="pull-model">Beliebiges Modell aus der Ollama-Bibliothek</label>
+                    <div class="flex flex-wrap gap-2">
+                        <input class="input max-w-sm flex-1 font-mono" id="pull-model" name="model" required maxlength="200" placeholder="z. B. bge-m3 oder qwen3:8b" spellcheck="false" autocomplete="off" />
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-download"></i>Herunterladen</button>
+                    </div>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" class="checkbox" name="confirm" value="true" required />
+                        Ich möchte dieses Modell herunterladen (typisch 0,3–10 GB; belegt Speicherplatz auf dem Ollama-Host).
+                    </label>
+                    <p class="hint">Verfügbare Modelle: <a class="underline" href="https://ollama.com/library" target="_blank" rel="noopener noreferrer">ollama.com/library</a>. Downloads laufen im Hintergrund weiter, auch wenn Sie diese Seite verlassen.</p>
+                </form>
+            </div>
+        </section>
+    }
+</div>
+
+<script type="application/json" id="pulls-initial">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Pulls.Where(p => !p.Done).Select(p => p.Model), LiveEventHub.JsonOptions))</script>
+
+@section Scripts {
+    <script type="module" src="~/js/settings.js" asp-append-version="true"></script>
+}

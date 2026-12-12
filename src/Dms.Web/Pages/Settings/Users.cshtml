@@ -1,0 +1,195 @@
+@page
+@model Dms.Web.Pages.Settings.UsersModel
+@{
+    ViewData["Title"] = "Benutzer";
+    ViewData["SettingsTab"] = "users";
+
+    string? ErrorFor(string key) => ViewData.ModelState[key]?.Errors.FirstOrDefault()?.ErrorMessage;
+    var generalErrors = ViewData.ModelState[string.Empty]?.Errors.Select(e => e.ErrorMessage).ToList() ?? [];
+
+    static string Initials(AppUser user)
+    {
+        var name = (user.DisplayName ?? user.UserName ?? "?").Trim();
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return (parts.Length > 1 ? $"{parts[0][0]}{parts[^1][0]}" : name[..Math.Min(2, name.Length)]).ToUpperInvariant();
+    }
+
+    async Task RolePicker(string name, string selected, bool disabled)
+    {
+        await Task.CompletedTask;
+        <fieldset>
+            <legend class="label">Rolle</legend>
+            <div class="grid gap-2 sm:grid-cols-3">
+                @foreach (var option in UsersModel.RoleOptions)
+                {
+                    <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 dark:border-slate-700 dark:has-[:checked]:bg-brand-950/40 @(disabled ? "cursor-not-allowed opacity-60" : null)">
+                        <input type="radio" class="mt-0.5" name="@name" value="@option.Role" checked="@(selected == option.Role)" disabled="@disabled" />
+                        <span><strong>@option.Label</strong><br /><span class="muted text-xs">@option.Description</span></span>
+                    </label>
+                }
+            </div>
+            @if (disabled) { <input type="hidden" name="@name" value="@selected" /> }
+            @if (ErrorFor(name) is { } roleError) { <p class="field-error">@roleError</p> }
+        </fieldset>
+    }
+
+    async Task PasswordFields(string prefix, string label)
+    {
+        await Task.CompletedTask;
+        <div class="grid gap-4 md:grid-cols-2" data-password-group>
+            <div>
+                <label class="label" for="@(prefix)-pw">@label</label>
+                <div class="flex gap-2">
+                    <input class="input flex-1 font-mono" type="password" id="@(prefix)-pw" name="@(prefix).Password" required minlength="@Model.MinPasswordLength" autocomplete="new-password" data-password />
+                    <button type="button" class="btn btn-secondary" data-password-generate title="Sicheres Passwort erzeugen"><i class="fa-solid fa-dice"></i><span class="sr-only md:not-sr-only">Erzeugen</span></button>
+                </div>
+                @if (ErrorFor(prefix + ".Password") is { } pwError) { <p class="field-error">@pwError</p> }
+                <p class="hint">Mindestens @Model.MinPasswordLength Zeichen. Ein erzeugtes Passwort wird angezeigt und kann kopiert werden.</p>
+            </div>
+            <div>
+                <label class="label" for="@(prefix)-pw2">Passwort wiederholen</label>
+                <input class="input font-mono" type="password" id="@(prefix)-pw2" name="@(prefix).ConfirmPassword" required autocomplete="new-password" data-password-confirm />
+                @if (ErrorFor(prefix + ".ConfirmPassword") is { } cpError) { <p class="field-error">@cpError</p> }
+            </div>
+        </div>
+    }
+}
+
+<div class="space-y-5">
+    <partial name="_SettingsNav" />
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="muted text-sm">@Model.Users.Count Benutzer · Rollen: <strong>Administrator</strong> (alles), <strong>Benutzer</strong> (Dokumente bearbeiten), <strong>Leser</strong> (nur lesen).</p>
+        @if (!Model.ShowCreate)
+        {
+            <a href="?create=true#create" class="btn btn-primary"><i class="fa-solid fa-user-plus"></i>Benutzer anlegen</a>
+        }
+    </div>
+
+    @if (generalErrors.Count > 0)
+    {
+        <div class="alert alert-error" role="alert"><i class="fa-solid fa-circle-exclamation"></i><ul>@foreach (var e in generalErrors) { <li>@e</li> }</ul></div>
+    }
+
+    @if (Model.ShowCreate)
+    {
+        <section class="card scroll-mt-20" id="create" aria-labelledby="create-title">
+            <div class="card-header">
+                <h2 class="card-title" id="create-title">Neuer Benutzer</h2>
+                <a href="/Settings/Users" class="btn btn-ghost btn-sm" aria-label="Schließen"><i class="fa-solid fa-xmark"></i></a>
+            </div>
+            <form method="post" asp-page-handler="Create" class="card-body space-y-4" novalidate>
+                <div class="grid gap-4 md:grid-cols-2">
+                    <div>
+                        <label class="label" for="c-display">Anzeigename</label>
+                        <input class="input" id="c-display" name="Create.DisplayName" value="@Model.Create.DisplayName" required maxlength="80" autofocus placeholder="z. B. Anna Beispiel" />
+                        @if (ErrorFor("Create.DisplayName") is { } e1) { <p class="field-error">@e1</p> }
+                    </div>
+                    <div>
+                        <label class="label" for="c-user">Benutzername (Anmeldung)</label>
+                        <input class="input font-mono" id="c-user" name="Create.UserName" value="@Model.Create.UserName" required minlength="3" maxlength="64" pattern="[A-Za-z0-9._@@-]+" autocomplete="off" spellcheck="false" placeholder="anna" />
+                        @if (ErrorFor("Create.UserName") is { } e2) { <p class="field-error">@e2</p> }
+                    </div>
+                </div>
+                @{ await RolePicker("Create.Role", Model.Create.Role, false); }
+                @{ await PasswordFields("Create", "Passwort"); }
+                <div class="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <a href="/Settings/Users" class="btn btn-ghost">Abbrechen</a>
+                    <button type="submit" class="btn btn-primary" data-busy-label="Lege an …"><i class="fa-solid fa-user-plus"></i>Benutzer anlegen</button>
+                </div>
+            </form>
+        </section>
+    }
+
+    @if (Model.Editing is { } editing)
+    {
+        var u = editing.User;
+        <section class="card scroll-mt-20" id="edit" aria-labelledby="edit-title">
+            <div class="card-header">
+                <h2 class="card-title" id="edit-title">„@u.UserName“ bearbeiten @if (editing.IsSelf) { <span class="badge badge-blue ml-1">Sie</span> }</h2>
+                <a href="/Settings/Users" class="btn btn-ghost btn-sm" aria-label="Schließen"><i class="fa-solid fa-xmark"></i></a>
+            </div>
+            <div class="card-body space-y-6">
+                <form method="post" asp-page-handler="Update" asp-route-id="@u.Id" class="space-y-4" novalidate>
+                    <div class="max-w-md">
+                        <label class="label" for="u-display">Anzeigename</label>
+                        <input class="input" id="u-display" name="Update.DisplayName" value="@Model.Update.DisplayName" required maxlength="80" />
+                        @if (ErrorFor("Update.DisplayName") is { } e3) { <p class="field-error">@e3</p> }
+                    </div>
+                    @{ await RolePicker("Update.Role", Model.Update.Role, editing.IsSelf && editing.Role == Roles.Admin); }
+                    @if (editing.IsSelf && editing.Role == Roles.Admin) { <p class="hint">Die eigene Administratorrolle kann nicht entzogen werden – so bleibt das System immer verwaltbar.</p> }
+                    <div class="flex justify-end">
+                        <button type="submit" class="btn btn-primary" data-busy-label="Speichere …"><i class="fa-solid fa-floppy-disk"></i>Speichern</button>
+                    </div>
+                </form>
+
+                <form method="post" asp-page-handler="Password" asp-route-id="@u.Id" class="space-y-4 border-t border-slate-100 pt-5 dark:border-slate-800" novalidate>
+                    <h3 class="font-semibold"><i class="fa-solid fa-key mr-1.5 text-brand-600"></i>Passwort setzen</h3>
+                    @{ await PasswordFields("Pwd", "Neues Passwort"); }
+                    <div class="flex justify-end">
+                        <button type="submit" class="btn btn-secondary" data-busy-label="Setze …"><i class="fa-solid fa-key"></i>Passwort setzen</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    }
+
+    <section class="card overflow-hidden" aria-label="Benutzerliste">
+        <div class="overflow-x-auto">
+            <table class="table">
+                <thead>
+                    <tr><th>Benutzer</th><th>Rolle</th><th>Angelegt</th><th>Letzte Anmeldung</th><th>Status</th><th class="text-right">Aktionen</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Model.Users)
+                    {
+                        var u = row.User;
+                        <tr class="@(row.Locked ? "opacity-70" : null)">
+                            <td>
+                                <div class="flex items-center gap-3">
+                                    <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700 dark:bg-brand-900/50 dark:text-brand-200" aria-hidden="true">@Initials(u)</span>
+                                    <div class="min-w-0">
+                                        <p class="font-medium">@(u.DisplayName ?? u.UserName) @if (row.IsSelf) { <span class="badge badge-blue ml-1">Sie</span> }</p>
+                                        <p class="muted font-mono text-xs">@u.UserName</p>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><span class="badge @(row.Role == Roles.Admin ? "badge-purple" : row.Role == Roles.User ? "badge-blue" : "badge-gray")">@UsersModel.RoleLabel(row.Role)</span></td>
+                            <td class="whitespace-nowrap text-sm">@Ui.Date(u.CreatedAt)</td>
+                            <td class="whitespace-nowrap text-sm" title="@Ui.DateTime(u.LastLoginAt)">@(u.LastLoginAt is null ? "noch nie" : Ui.Relative(u.LastLoginAt))</td>
+                            <td>
+                                @if (row.Locked) { <span class="badge badge-red"><i class="fa-solid fa-lock"></i>gesperrt</span> }
+                                else { <span class="badge badge-green"><i class="fa-solid fa-circle-check"></i>aktiv</span> }
+                            </td>
+                            <td>
+                                <div class="flex justify-end gap-1">
+                                    <a href="?edit=@u.Id#edit" class="btn btn-ghost btn-sm" title="Bearbeiten / Passwort setzen"><i class="fa-solid fa-pen"></i><span class="sr-only">Bearbeiten</span></a>
+                                    @if (!row.IsSelf)
+                                    {
+                                        <form method="post" asp-page-handler="Lock" asp-route-id="@u.Id" asp-route-locked="@(!row.Locked)">
+                                            @if (row.Locked)
+                                            {
+                                                <button type="submit" class="btn btn-ghost btn-sm" title="Entsperren"><i class="fa-solid fa-lock-open"></i><span class="sr-only">Entsperren</span></button>
+                                            }
+                                            else
+                                            {
+                                                <button type="submit" class="btn btn-ghost btn-sm" title="Sperren" data-confirm="„@u.UserName“ sperren? Der Benutzer kann sich danach nicht mehr anmelden."><i class="fa-solid fa-lock"></i><span class="sr-only">Sperren</span></button>
+                                            }
+                                        </form>
+                                        <form method="post" asp-page-handler="Delete" asp-route-id="@u.Id">
+                                            <button type="submit" class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" title="Löschen" data-confirm="Benutzer „@u.UserName“ endgültig löschen? Dokumente und das Änderungsprotokoll bleiben erhalten."><i class="fa-solid fa-trash-can"></i><span class="sr-only">Löschen</span></button>
+                                        </form>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/settings.js" asp-append-version="true"></script>
+}

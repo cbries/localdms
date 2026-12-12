@@ -1,0 +1,19 @@
+# LocalDMS – Override: NVIDIA-GPU für den Ollama-Container.
+#
+# Voraussetzungen: NVIDIA-Treiber und NVIDIA Container Toolkit auf dem Host
+#   (Test: docker run --rm --gpus all ubuntu nvidia-smi).
+# Nur zusammen mit docker-compose.ollama.yml verwenden:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ollama.yml:docker-compose.gpu.yml
+#
+# Ohne GPU läuft alles ebenfalls – Ollama rechnet dann (langsamer) auf der CPU.
+# Nutzen Sie ein bereits auf dem Host installiertes Ollama, verwendet dieses die GPU selbst; diese Datei ist dann unnötig.
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

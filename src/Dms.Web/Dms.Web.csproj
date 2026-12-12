@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Dms.Web</RootNamespace>
+    <AssemblyName>Dms.Web</AssemblyName>
+    <Description>Weboberfläche und HTTP-API von LocalDMS (Razor Pages + Minimal APIs).</Description>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <DefaultItemExcludes>$(DefaultItemExcludes);node_modules/**;Styles/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dms.Infrastructure/Dms.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Update="package.json;package-lock.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <None Include="Styles/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dms.UnitTests" />
+    <InternalsVisibleTo Include="Dms.IntegrationTests" />
+  </ItemGroup>
+
+  <!--
+    Bequemlichkeit für die lokale Entwicklung: Fehlen die erzeugten Oberflächen-Assets (Tailwind-CSS, Font Awesome, PDF.js),
+    werden sie einmalig per npm erzeugt. Im Docker-Build erzeugt eine eigene Node-Stufe die Assets (SkipFrontendBuild=true).
+  -->
+  <Target Name="BuildFrontendAssets" BeforeTargets="BeforeBuild" Condition="'$(SkipFrontendBuild)' != 'true' And (!Exists('wwwroot/css/app.css') Or !Exists('wwwroot/lib/pdfjs/build/pdf.min.mjs'))">
+    <Message Importance="high" Text="LocalDMS: Oberflächen-Assets fehlen – npm ci und npm run build werden ausgeführt." />
+    <Exec Command="npm ci --no-audit --no-fund" Condition="!Exists('node_modules')" ContinueOnError="true" />
+    <Exec Command="npm run build" ContinueOnError="true" />
+  </Target>
+</Project>

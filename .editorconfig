@@ -1,0 +1,30 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml,props,csproj,slnx,xml,cjs,js,css,cshtml,md}]
+indent_size = 2
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+# Kurze Objekt-/anonyme Initialisierer dürfen einzeilig bleiben. Prüfen: dotnet format Dms.slnx --verify-no-changes --severity warn
+csharp_new_line_before_members_in_object_initializers = false
+csharp_new_line_before_members_in_anonymous_types = false
+csharp_indent_case_contents_when_block = false
+
+# Von EF Core erzeugte Migrationen nicht umformatieren oder stilistisch prüfen.
+[src/Dms.Infrastructure/Data/Migrations/*.cs]
+generated_code = true
+
+[*.sh]
+indent_size = 2

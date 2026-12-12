@@ -1,0 +1,74 @@
+@page
+@model Dms.Web.Pages.Account.ProfileModel
+@{
+    ViewData["Title"] = "Mein Profil";
+}
+<div class="space-y-6">
+    <div>
+        <h1 class="text-2xl font-semibold">Mein Profil</h1>
+        <p class="muted text-sm">Angemeldet als <span class="font-mono">@Model.CurrentUser?.UserName</span> · Rolle: @string.Join(", ", Model.UserRoles) · Letzte Anmeldung: @Ui.DateTime(Model.CurrentUser?.LastLoginAt)</p>
+    </div>
+    <div asp-validation-summary="ModelOnly" class="alert alert-error empty:hidden"></div>
+
+    <form method="post" asp-page-handler="Profile" class="card">
+        <div class="card-header"><h2 class="card-title">Persönliche Angaben</h2></div>
+        <div class="card-body grid gap-4 sm:grid-cols-2">
+            <div>
+                <label class="label" asp-for="Profile.DisplayName"></label>
+                <input class="input" asp-for="Profile.DisplayName" />
+                <span class="field-error" asp-validation-for="Profile.DisplayName"></span>
+            </div>
+            <div>
+                <label class="label" asp-for="Profile.Email"></label>
+                <input class="input" asp-for="Profile.Email" />
+                <span class="field-error" asp-validation-for="Profile.Email"></span>
+            </div>
+            <div>
+                <label class="label" asp-for="Profile.Theme"></label>
+                <select class="select" asp-for="Profile.Theme">
+                    <option value="system">Wie das Betriebssystem</option>
+                    <option value="light">Hell</option>
+                    <option value="dark">Dunkel</option>
+                </select>
+            </div>
+            <div class="flex items-end justify-end sm:col-span-2">
+                <button type="submit" class="btn btn-primary" data-theme-save><i class="fa-solid fa-floppy-disk"></i>Speichern</button>
+            </div>
+        </div>
+    </form>
+
+    <form method="post" asp-page-handler="Password" class="card">
+        <div class="card-header"><h2 class="card-title">Passwort ändern</h2></div>
+        <div class="card-body grid gap-4 sm:grid-cols-3">
+            <div>
+                <label class="label" asp-for="Password.CurrentPassword"></label>
+                <input class="input" asp-for="Password.CurrentPassword" autocomplete="current-password" />
+                <span class="field-error" asp-validation-for="Password.CurrentPassword"></span>
+            </div>
+            <div>
+                <label class="label" asp-for="Password.NewPassword"></label>
+                <input class="input" asp-for="Password.NewPassword" autocomplete="new-password" />
+                <span class="field-error" asp-validation-for="Password.NewPassword"></span>
+            </div>
+            <div>
+                <label class="label" asp-for="Password.ConfirmPassword"></label>
+                <input class="input" asp-for="Password.ConfirmPassword" autocomplete="new-password" />
+                <span class="field-error" asp-validation-for="Password.ConfirmPassword"></span>
+            </div>
+            <p class="hint sm:col-span-2">Mindestens 10 Zeichen. Nach der Änderung bleiben Sie angemeldet; andere Sitzungen werden innerhalb weniger Minuten abgemeldet.</p>
+            <div class="flex justify-end"><button type="submit" class="btn btn-secondary"><i class="fa-solid fa-key"></i>Passwort ändern</button></div>
+        </div>
+    </form>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Tastenkürzel</h2></div>
+        <div class="card-body grid gap-2 text-sm sm:grid-cols-2">
+            <div><span class="kbd">/</span> Suche fokussieren</div>
+            <div><span class="kbd">g</span> dann <span class="kbd">o</span> Dokumente · <span class="kbd">i</span> Posteingang · <span class="kbd">a</span> Assistent · <span class="kbd">d</span> Startseite</div>
+            <div><span class="kbd">j</span> / <span class="kbd">k</span> nächstes / vorheriges Dokument</div>
+            <div><span class="kbd">Strg</span> + <span class="kbd">Enter</span> Speichern &amp; als geprüft markieren (im Posteingang: weiter)</div>
+            <div><span class="kbd">e</span> Titel bearbeiten (Dokumentdetails)</div>
+            <div><span class="kbd">?</span> Alle Tastenkürzel der aktuellen Seite</div>
+        </div>
+    </div>
+</div>

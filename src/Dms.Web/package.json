@@ -1,0 +1,18 @@
+{
+  "name": "localdms-web-assets",
+  "private": true,
+  "description": "Erzeugt die statischen Oberflächen-Assets von LocalDMS (Tailwind CSS, Font Awesome, PDF.js).",
+  "scripts": {
+    "build": "tailwindcss -i ./Styles/app.css -o ./wwwroot/css/app.css --minify && node ./copy-assets.cjs",
+    "watch": "tailwindcss -i ./Styles/app.css -o ./wwwroot/css/app.css --watch"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@fortawesome/fontawesome-free": "7.3.1",
+    "@tailwindcss/cli": "4.3.5",
+    "pdfjs-dist": "6.5.438",
+    "tailwindcss": "4.3.5"
+  }
+}

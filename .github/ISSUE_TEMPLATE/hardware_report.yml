@@ -1,0 +1,22 @@
+name: Hardware compatibility report
+description: Report tested CPU, GPU, NAS, or Docker environments
+labels: ["hardware"]
+body:
+  - type: textarea
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: OS, CPU, RAM, GPU/VRAM, Docker mode, NAS type
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Include LocalDMS commit, model and quantization if tested.
+    validations:
+      required: true
+  - type: textarea
+    id: caveats
+    attributes:
+      label: Limitations

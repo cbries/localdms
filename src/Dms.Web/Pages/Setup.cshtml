@@ -1,0 +1,157 @@
+@page
+@model SetupModel
+@{
+    ViewData["Title"] = "Ersteinrichtung";
+    ViewData["Wide"] = Model.CodeAccepted;
+    Layout = "_AuthLayout";
+}
+@if (!Model.CodeAccepted)
+{
+    <form method="get" class="card">
+        <div class="card-body space-y-4">
+            <div>
+                <h1 class="text-xl font-semibold">Willkommen bei LocalDMS</h1>
+                <p class="muted mt-1 text-sm">Damit kein anderes Gerät im Netzwerk Ihnen zuvorkommt, beginnt die Ersteinrichtung mit einem Einrichtungscode.</p>
+            </div>
+            <div>
+                <label class="label" for="token">Einrichtungscode</label>
+                <input class="input font-mono uppercase" id="token" name="token" value="@Model.Code" placeholder="XXXX-XXXX-XXXX"
+                       autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus aria-describedby="token-help" />
+                @if (Model.CodeError is not null)
+                {
+                    <span class="field-error">@Model.CodeError</span>
+                }
+            </div>
+            <div class="alert alert-info" id="token-help">
+                <i class="fa-solid fa-circle-info mt-0.5"></i>
+                <div>
+                    Sie finden den Code
+                    <ul class="mt-1 list-disc space-y-1 pl-5">
+                        <li>in der Ausgabe von <span class="font-mono">./scripts/install.sh</span> (fertiger Link mit Code),</li>
+                        <li>in der Datei <span class="font-mono">setup-token</span> im Datenordner (Standard: <span class="font-mono">data/setup-token</span> im LocalDMS-Ordner) oder</li>
+                        <li>im Protokoll: <span class="font-mono">docker compose logs web | grep Einrichtungscode</span></li>
+                    </ul>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-full"><i class="fa-solid fa-arrow-right"></i>Weiter</button>
+        </div>
+    </form>
+}
+else
+{
+    <form method="post" class="space-y-5">
+        <input type="hidden" name="token" value="@Model.Code" />
+        <div class="card">
+            <div class="card-body">
+                <h1 class="text-xl font-semibold">Willkommen bei LocalDMS</h1>
+                <p class="muted mt-1 text-sm">In wenigen Schritten ist Ihr lokales Dokumentenarchiv bereit. Alle Angaben lassen sich später unter <em>Einstellungen</em> ändern.</p>
+                <div asp-validation-summary="ModelOnly" class="field-error mt-3"></div>
+            </div>
+        </div>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title"><span class="badge badge-blue mr-2">1</span>Administrator anlegen</h2></div>
+            <div class="card-body grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="label" asp-for="Input.DisplayName"></label>
+                    <input class="input" asp-for="Input.DisplayName" autocomplete="name" placeholder="z. B. Max Mustermann" autofocus />
+                    <span class="field-error" asp-validation-for="Input.DisplayName"></span>
+                </div>
+                <div>
+                    <label class="label" asp-for="Input.UserName"></label>
+                    <input class="input" asp-for="Input.UserName" autocomplete="username" />
+                    <span class="field-error" asp-validation-for="Input.UserName"></span>
+                </div>
+                <div>
+                    <label class="label" asp-for="Input.Password"></label>
+                    <input class="input" asp-for="Input.Password" autocomplete="new-password" />
+                    <p class="hint">Mindestens 10 Zeichen. Eine Passphrase aus mehreren Wörtern ist sicher und gut zu merken.</p>
+                    <span class="field-error" asp-validation-for="Input.Password"></span>
+                </div>
+                <div>
+                    <label class="label" asp-for="Input.ConfirmPassword"></label>
+                    <input class="input" asp-for="Input.ConfirmPassword" autocomplete="new-password" />
+                    <span class="field-error" asp-validation-for="Input.ConfirmPassword"></span>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title"><span class="badge badge-blue mr-2">2</span>Vorhandene Ordner einbinden</h2></div>
+            <div class="card-body space-y-3">
+                <p class="muted text-sm">Eingebundene Ordner werden nur <strong>gelesen</strong> – LocalDMS verändert, verschiebt oder löscht dort keine Dateien. Neue und geänderte Dateien werden automatisch erkannt.</p>
+                @if (Model.Folders.Count == 0)
+                {
+                    <div class="alert alert-info"><i class="fa-solid fa-circle-info mt-0.5"></i><div>Es ist kein Quellverzeichnis freigegeben. Sie können später unter <em>Einstellungen → Quellen</em> Ordner hinzufügen.</div></div>
+                }
+                @foreach (var folder in Model.Folders)
+                {
+                    <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                        <input type="checkbox" class="checkbox mt-1" name="Input.SourceRoots" value="@folder.Path" checked="@Model.Input.SourceRoots.Contains(folder.Path)" disabled="@(!folder.Exists)" />
+                        <span>
+                            <span class="font-mono text-sm">@folder.Path</span>
+                            <span class="hint block">@(folder.Exists ? (folder.Entries == 0 ? "Ordner ist leer" : $"{folder.Entries}{(folder.Entries >= 1000 ? "+" : "")} Einträge auf oberster Ebene") : "Ordner nicht vorhanden oder nicht lesbar")</span>
+                        </span>
+                    </label>
+                }
+                <p class="hint"><i class="fa-solid fa-inbox mr-1"></i>Zusätzlich überwacht LocalDMS den Eingangsordner <span class="font-mono">@Model.InboxPath</span>: Dateien dort werden übernommen und archiviert.</p>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title"><span class="badge badge-blue mr-2">3</span>Lokale KI (Ollama)</h2></div>
+            <div class="card-body space-y-3">
+                @if (Model.Ollama?.Available == true)
+                {
+                    <div class="alert alert-success"><i class="fa-solid fa-circle-check mt-0.5"></i><div>Ollama @Model.Ollama.Version ist unter <span class="font-mono">@Model.Ollama.BaseUrl</span> erreichbar – @Model.Models.Count Modell(e) installiert.</div></div>
+                }
+                else
+                {
+                    <div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation mt-0.5"></i><div>Ollama ist derzeit nicht erreichbar (@(Model.Ollama?.BaseUrl ?? "unbekannt")). Suche, OCR und Archiv funktionieren trotzdem. Bleiben die KI-Funktionen aktiviert, startet die KI-Auswertung automatisch, sobald Ollama erreichbar ist. Wer keine KI nutzen möchte, entfernt den Haken.</div></div>
+                }
+                <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" asp-for="Input.AiEnabled" /> KI-Funktionen aktivieren (Klassifizierung, Zusammenfassung, semantische Suche, Assistent)</label>
+                @if (Model.Models.Count > 0)
+                {
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <div>
+                            <label class="label" for="text-model">Sprachmodell</label>
+                            <select class="select" id="text-model" name="Input.TextModel">
+                                <option value="">Automatisch wählen</option>
+                                @foreach (var m in Model.Models.Where(m => m.SupportsCompletion && !m.SupportsEmbedding))
+                                {
+                                    <option value="@m.Name" selected="@(m.Name == Model.Input.TextModel)">@m.Name@(m.ParameterSize is null ? "" : $" ({m.ParameterSize})")@(m.SupportsVision ? " · Bilder" : "")</option>
+                                }
+                            </select>
+                            <p class="hint">Empfehlung: ein Modell mit 4–9 Mrd. Parametern und Bildverständnis.</p>
+                        </div>
+                        <div>
+                            <label class="label" for="embed-model">Embedding-Modell (semantische Suche)</label>
+                            <select class="select" id="embed-model" name="Input.EmbeddingModel">
+                                <option value="">Automatisch wählen</option>
+                                @foreach (var m in Model.Models.Where(m => m.SupportsEmbedding))
+                                {
+                                    <option value="@m.Name" selected="@(m.Name == Model.Input.EmbeddingModel)">@m.Name</option>
+                                }
+                            </select>
+                            @if (!Model.Models.Any(m => m.SupportsEmbedding))
+                            {
+                                <p class="hint">Kein Embedding-Modell installiert. Unter <em>Einstellungen → KI-Modelle</em> können Sie z. B. <span class="font-mono">bge-m3</span> mit einem Klick laden.</p>
+                            }
+                        </div>
+                    </div>
+                    @if (Model.Recommendation?.Notes.Count > 0)
+                    {
+                        <ul class="hint list-inside list-disc">
+                            @foreach (var note in Model.Recommendation.Notes) { <li>@note</li> }
+                        </ul>
+                    }
+                }
+            </div>
+        </section>
+
+        <div class="flex items-center justify-between gap-3">
+            <p class="hint">Nach dem Abschluss werden Sie automatisch angemeldet.</p>
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i>Einrichtung abschließen</button>
+        </div>
+    </form>
+}

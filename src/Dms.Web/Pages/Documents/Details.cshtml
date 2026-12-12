@@ -1,0 +1,494 @@
+@page "/Documents/{id:guid}"
+@model Dms.Web.Pages.Documents.DetailsModel
+@using Dms.Core.Ai
+@{
+    var d = Model.Doc;
+    ViewData["Title"] = d.Title;
+    var editor = User.IsEditor();
+    var admin = User.IsAdmin();
+    var trashed = d.DeletedAt is not null;
+    var canEdit = editor && !trashed;
+    var processing = d.Status is DocumentStatus.Pending or DocumentStatus.Processing || d.AiStatus == AiStatus.Pending;
+    var backUrl = Model.InboxMode ? "/Inbox" + (Model.InboxFilter == "all" ? "" : "?filter=" + Model.InboxFilter) : "/Documents" + (Model.Query is null ? "" : "?q=" + Uri.EscapeDataString(Model.Query));
+    string Origin(string key) => Model.Field(key) is { } f ? $"{Ui.FieldOrigin(f.Origin)}{(f.Confirmed ? " · bestätigt" : "")}" : "";
+}
+<div class="-mx-4 -my-6 sm:-mx-6 lg:-mx-8" data-details
+     data-id="@d.Id" data-viewer="@Model.ViewerKind" data-query="@Model.Query" data-page="@Model.StartPage"
+     data-inbox="@(Model.InboxMode ? Model.InboxFilter : "")" data-next="@Model.NextId" data-prev="@Model.PrevId"
+     data-processing="@(processing ? "true" : "false")" data-updated="@Ui.Iso(d.UpdatedAt)" data-editable="@(canEdit ? "true" : "false")">
+
+    <!-- Kopfbereich -->
+    <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-slate-900">
+        <a href="@backUrl" class="btn-icon" title="Zurück" aria-label="Zurück"><i class="fa-solid fa-arrow-left"></i></a>
+        <div class="min-w-0 flex-1">
+            <h1 class="truncate text-lg font-semibold" data-title>@d.Title</h1>
+            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                @if (d.DocumentType is not null) { @Markup.Chip(d.DocumentType.Name, d.DocumentType.Color, d.DocumentType.Icon) }
+                @if (d.Category is not null) { @Markup.Chip(d.Category.Name, d.Category.Color, d.Category.Icon) }
+                <span data-status-badges class="contents">
+                    @if (d.Status != DocumentStatus.Completed) { @Markup.Badge(Ui.Status(d.Status)) }
+                    @Markup.Badge(Ui.Review(d.ReviewStatus))
+                    @if (d.TaxRelevance is TaxRelevance.Potential or TaxRelevance.Confirmed) { @Markup.Badge(Ui.Tax(d.TaxRelevance)) }
+                    @if (trashed) { <span class="badge badge-red"><i class="fa-solid fa-trash-can"></i>Im Papierkorb</span> }
+                </span>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            @if (Model.InboxMode)
+            {
+                <span class="muted hidden text-xs md:inline">noch @Model.InboxRemaining im Posteingang</span>
+                <a class="btn-icon @(Model.PrevId is null ? "pointer-events-none opacity-40" : "")" href="@(Model.PrevId is null ? "#" : $"/Documents/{Model.PrevId}?inbox={Model.InboxFilter}")" title="Vorheriges (k)" aria-label="Vorheriges Dokument" data-nav="prev"><i class="fa-solid fa-chevron-up"></i></a>
+                <a class="btn-icon @(Model.NextId is null ? "pointer-events-none opacity-40" : "")" href="@(Model.NextId is null ? "#" : $"/Documents/{Model.NextId}?inbox={Model.InboxFilter}")" title="Nächstes (j)" aria-label="Nächstes Dokument" data-nav="next"><i class="fa-solid fa-chevron-down"></i></a>
+            }
+            @if (canEdit)
+            {
+                @if (d.ReviewStatus != ReviewStatus.Reviewed)
+                {
+                    <button type="button" class="btn btn-success" data-confirm-next title="@(Model.InboxMode ? "Änderungen speichern, als geprüft markieren und zum nächsten Dokument (Strg+Enter)" : "Änderungen speichern und als geprüft markieren (Strg+Enter)")">
+                        <i class="fa-solid fa-check"></i>@(Model.InboxMode ? "Bestätigen & weiter" : "Als geprüft markieren")
+                    </button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-ghost btn-sm" data-unreview title="Wieder zur Prüfung vorlegen"><i class="fa-solid fa-rotate-left"></i>Erneut prüfen</button>
+                }
+            }
+            @if (!trashed)
+            {
+                <a class="btn btn-secondary btn-sm" href="/Assistant?ids=@d.Id" title="Den Assistenten nur zu diesem Dokument befragen"><i class="fa-solid fa-comments"></i>Fragen</a>
+            }
+            <div class="relative" data-menu>
+                <button type="button" class="btn btn-secondary btn-sm" data-menu-button aria-haspopup="true" aria-expanded="false"><i class="fa-solid fa-download"></i>Datei<i class="fa-solid fa-chevron-down text-xs"></i></button>
+                <div class="absolute right-0 z-30 mt-1 hidden w-64 rounded-lg bg-white py-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700" data-menu-list role="menu">
+                    <a class="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700" href="/api/documents/@d.Id/file/original?download=true" role="menuitem"><i class="fa-solid fa-file-arrow-down w-4"></i>Original herunterladen</a>
+                    @if (d.OcrPdfPath is not null)
+                    {
+                        <a class="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700" href="/api/documents/@d.Id/file/ocr?download=true" role="menuitem"><i class="fa-solid fa-file-pdf w-4"></i>Durchsuchbares PDF</a>
+                    }
+                    @if (d.PreviewPdfPath is not null)
+                    {
+                        <a class="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700" href="/api/documents/@d.Id/file/preview?download=true" role="menuitem"><i class="fa-solid fa-file-pdf w-4"></i>PDF-Fassung</a>
+                    }
+                    @if (Model.ViewerKind == "pdf")
+                    {
+                        <a class="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700" href="/api/documents/@d.Id/file/view" target="_blank" rel="noopener" role="menuitem"><i class="fa-solid fa-up-right-from-square w-4"></i>Im neuen Tab öffnen</a>
+                    }
+                </div>
+            </div>
+            @if (canEdit)
+            {
+                <div class="relative" data-menu>
+                    <button type="button" class="btn-icon" data-menu-button aria-label="Weitere Aktionen" aria-haspopup="true" aria-expanded="false"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                    <div class="absolute right-0 z-30 mt-1 hidden w-64 rounded-lg bg-white py-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700" data-menu-list role="menu">
+                        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Classify"><i class="fa-solid fa-robot w-4"></i>KI-Auswertung wiederholen</button>
+                        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Ocr"><i class="fa-solid fa-eye w-4"></i>OCR wiederholen</button>
+                        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Embed"><i class="fa-solid fa-diagram-project w-4"></i>Semantik-Index erneuern</button>
+                        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Thumbnail"><i class="fa-solid fa-image w-4"></i>Vorschaubild erneuern</button>
+                        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Full"><i class="fa-solid fa-arrows-rotate w-4"></i>Komplett neu verarbeiten</button>
+                        <div class="my-1 border-t border-slate-100 dark:border-slate-700"></div>
+                        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20" data-trash data-confirm="Dokument in den Papierkorb verschieben? Es kann dort wiederhergestellt werden."><i class="fa-solid fa-trash-can w-4"></i>In den Papierkorb</button>
+                    </div>
+                </div>
+            }
+            @if (editor && trashed)
+            {
+                <button type="button" class="btn btn-secondary btn-sm" data-restore><i class="fa-solid fa-rotate-left"></i>Wiederherstellen</button>
+            }
+        </div>
+    </div>
+
+    @if (d.Status == DocumentStatus.Failed && d.ErrorMessage is not null)
+    {
+        <div class="alert alert-error m-4"><i class="fa-solid fa-triangle-exclamation mt-0.5"></i><div><strong>Verarbeitung fehlgeschlagen:</strong> @d.ErrorMessage</div></div>
+    }
+    else if (processing)
+    {
+        <div class="alert alert-info m-4" data-processing-banner><i class="fa-solid fa-spinner fa-spin mt-0.5"></i><div>Dieses Dokument wird gerade verarbeitet (@Ui.Status(d.Status).Label, KI: @Ui.Ai(d.AiStatus).Label). Die Ansicht aktualisiert sich automatisch.</div></div>
+    }
+    @if (Model.WithoutText)
+    {
+        <div class="alert alert-warning m-4"><i class="fa-solid fa-triangle-exclamation mt-0.5"></i><div><strong>Kein Text erkannt.</strong> KI-Analyse und semantische Suche können ohne Text eingeschränkt sein. Prüfen Sie das Dokument und wiederholen Sie bei Bedarf die OCR über „Weitere Aktionen“.</div></div>
+    }
+
+    <div class="grid lg:grid-cols-[minmax(0,1fr)_30rem] xl:grid-cols-[minmax(0,1fr)_34rem]">
+        <!-- Ansicht -->
+        <section class="flex min-w-0 flex-col border-slate-200 bg-white lg:border-r dark:border-slate-800 dark:bg-slate-900" aria-label="Dokumentansicht" data-viewer-section>
+            @if (Model.ViewerKind == "pdf")
+            {
+                <div class="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900" data-viewer-toolbar>
+                    <button type="button" class="btn-icon size-8" data-pdf="thumbs" title="Seitenübersicht" aria-label="Seitenübersicht ein-/ausblenden" aria-pressed="false"><i class="fa-solid fa-table-cells-large"></i></button>
+                    <button type="button" class="btn-icon size-8" data-pdf="prev" title="Vorherige Seite" aria-label="Vorherige Seite"><i class="fa-solid fa-chevron-left"></i></button>
+                    <input type="number" min="1" class="input w-16 px-2 py-1 text-center" data-pdf="page" aria-label="Seite" value="1" />
+                    <span class="muted">/ <span data-pdf="pages">–</span></span>
+                    <button type="button" class="btn-icon size-8" data-pdf="next" title="Nächste Seite" aria-label="Nächste Seite"><i class="fa-solid fa-chevron-right"></i></button>
+                    <span class="mx-1 h-5 border-l border-slate-200 dark:border-slate-700"></span>
+                    <button type="button" class="btn-icon size-8" data-pdf="zoom-out" title="Verkleinern" aria-label="Verkleinern"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+                    <button type="button" class="btn-icon size-8" data-pdf="zoom-in" title="Vergrößern" aria-label="Vergrößern"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+                    <button type="button" class="btn-icon size-8" data-pdf="fit" title="Seitenbreite" aria-label="Seitenbreite"><i class="fa-solid fa-arrows-left-right"></i></button>
+                    <button type="button" class="btn-icon size-8" data-pdf="rotate" title="Drehen" aria-label="Drehen"><i class="fa-solid fa-rotate-right"></i></button>
+                    <button type="button" class="btn-icon size-8" data-pdf="fullscreen" title="Vollbild (f)" aria-label="Vollbild"><i class="fa-solid fa-expand"></i></button>
+                    <div class="relative ml-auto">
+                        <i class="fa-solid fa-magnifying-glass pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400"></i>
+                        <input type="search" class="input w-48 py-1 pl-7 text-sm" placeholder="Im Dokument suchen" data-pdf="find" value="@Model.Query" aria-label="Im Dokument suchen" />
+                    </div>
+                    <span class="muted min-w-16 text-xs" data-pdf="matches"></span>
+                    <button type="button" class="btn-icon size-8" data-pdf="find-prev" title="Vorheriger Treffer" aria-label="Vorheriger Treffer"><i class="fa-solid fa-angle-up"></i></button>
+                    <button type="button" class="btn-icon size-8" data-pdf="find-next" title="Nächster Treffer" aria-label="Nächster Treffer"><i class="fa-solid fa-angle-down"></i></button>
+                </div>
+                <div class="relative flex h-[70vh] lg:h-[calc(100vh-8.5rem)]" data-pdf-frame>
+                    <nav class="hidden w-36 shrink-0 space-y-3 overflow-y-auto border-r border-slate-200 bg-slate-100 p-3 dark:border-slate-800 dark:bg-slate-900" data-pdf-thumbs aria-label="Seitenübersicht"></nav>
+                    <div class="relative min-w-0 flex-1">
+                        <div class="pdf-host" data-pdf-container tabindex="0"><div class="pdfViewer"></div></div>
+                    </div>
+                    <div class="absolute inset-0 flex items-center justify-center" data-pdf-loading><i class="fa-solid fa-spinner fa-spin text-3xl text-slate-400"></i></div>
+                </div>
+            }
+            else if (Model.ViewerKind == "image")
+            {
+                <div class="flex h-[70vh] items-start justify-center overflow-auto bg-slate-200 p-4 lg:h-[calc(100vh-6rem)] dark:bg-slate-800">
+                    <img src="/api/documents/@d.Id/file/original" alt="@d.Title" class="max-w-full shadow-md" />
+                </div>
+            }
+            else
+            {
+                <div class="h-[70vh] overflow-auto bg-slate-100 p-4 lg:h-[calc(100vh-6rem)] dark:bg-slate-950" data-text-viewer>
+                    <p class="muted text-sm"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Text wird geladen …</p>
+                </div>
+            }
+        </section>
+
+        <!-- Informationen -->
+        <section class="min-w-0 bg-white lg:h-[calc(100vh-6rem)] lg:overflow-y-auto dark:bg-slate-900" aria-label="Informationen">
+            <div class="tabs sticky top-0 z-10 bg-white px-4 dark:bg-slate-900" role="tablist">
+                <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="meta">Metadaten</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-tab="ai">KI@(Model.Analysis?.Warnings.Count > 0 ? " ⚠" : "")</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-tab="text">Text</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-tab="history">Verlauf</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-tab="file">Datei</button>
+            </div>
+
+            <!-- Metadaten -->
+            <div class="space-y-5 p-4" data-panel="meta" role="tabpanel">
+                @if (d.Summary is not null)
+                {
+                    <div class="rounded-lg bg-brand-50 p-3 text-sm text-slate-700 dark:bg-brand-900/20 dark:text-slate-200">
+                        <div class="mb-1 text-xs font-semibold tracking-wide text-brand-700 uppercase dark:text-brand-300"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Zusammenfassung</div>
+                        <p data-summary-text>@d.Summary</p>
+                    </div>
+                }
+                <form class="space-y-4" data-meta-form autocomplete="off">
+                    <fieldset class="space-y-4" disabled="@(!canEdit)">
+                        <div>
+                            <label class="label" for="f-title">Titel</label>
+                            <input id="f-title" class="input" data-field="@FieldKeys.Title" value="@d.Title" data-original="@d.Title" maxlength="300" />
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="label" for="f-type">Dokumenttyp</label>
+                                <select id="f-type" class="select" data-field="@FieldKeys.DocumentType" data-original="@(d.DocumentType?.Key ?? "")">
+                                    <option value="">– keiner –</option>
+                                    @foreach (var t in Model.Types) { <option value="@t.Key" selected="@(t.Key == d.DocumentType?.Key)">@t.Name</option> }
+                                </select>
+                                <p class="hint">@Origin(FieldKeys.DocumentType)</p>
+                            </div>
+                            <div>
+                                <label class="label" for="f-category">Kategorie</label>
+                                <select id="f-category" class="select" data-field="@FieldKeys.Category" data-original="@(d.Category?.Key ?? "")">
+                                    <option value="">– keine –</option>
+                                    @foreach (var c in Model.Categories) { <option value="@c.Key" selected="@(c.Key == d.Category?.Key)">@c.Name</option> }
+                                </select>
+                                <p class="hint">@Origin(FieldKeys.Category)</p>
+                            </div>
+                            <div>
+                                <label class="label" for="f-correspondent">Absender</label>
+                                <input id="f-correspondent" class="input" data-field="@FieldKeys.Correspondent" value="@d.Correspondent?.Name" data-original="@d.Correspondent?.Name" list="dl-correspondents" data-correspondent-suggest />
+                                <datalist id="dl-correspondents"></datalist>
+                            </div>
+                            <div>
+                                <label class="label" for="f-date">Dokumentdatum</label>
+                                <input id="f-date" type="date" class="input" data-field="@FieldKeys.DocumentDate" value="@d.DocumentDate?.ToString("yyyy-MM-dd")" data-original="@d.DocumentDate?.ToString("yyyy-MM-dd")" />
+                            </div>
+                            <div>
+                                <label class="label" for="f-recipient">Empfänger</label>
+                                <input id="f-recipient" class="input" data-field="@FieldKeys.Recipient" value="@d.Recipient" data-original="@d.Recipient" />
+                            </div>
+                            <div class="grid grid-cols-[1fr_5rem] gap-2">
+                                <div>
+                                    <label class="label" for="f-amount">Betrag (brutto)</label>
+                                    <input id="f-amount" class="input text-right" inputmode="decimal" data-kind="amount" data-field="@FieldKeys.AmountGross" value="@d.AmountGross?.ToString("0.00", Ui.German)" data-original="@d.AmountGross?.ToString("0.00", Ui.German)" placeholder="0,00" />
+                                </div>
+                                <div>
+                                    <label class="label" for="f-currency">Währung</label>
+                                    <input id="f-currency" class="input uppercase" maxlength="3" data-field="@FieldKeys.Currency" value="@d.Currency" data-original="@d.Currency" />
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="label" for="f-tags">Tags</label>
+                            <input id="f-tags" class="input" data-field="@FieldKeys.Tags" value="@Model.TagsValue" data-original="@Model.TagsValue" placeholder="durch Komma getrennt" list="dl-tags" data-tag-suggest />
+                            <datalist id="dl-tags"></datalist>
+                        </div>
+
+                        <div class="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                            <div class="mb-2 text-sm font-medium"><i class="fa-solid fa-landmark mr-1 text-slate-400"></i>Steuer</div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="label" for="f-tax">Relevanz</label>
+                                    <select id="f-tax" class="select" data-field="@FieldKeys.TaxRelevant" data-original="@Model.TaxRelevanceValue">
+                                        <option value="none" selected="@(Model.TaxRelevanceValue == "none")">Nicht relevant</option>
+                                        <option value="potential" selected="@(Model.TaxRelevanceValue == "potential")">Möglicherweise relevant</option>
+                                        <option value="confirmed" selected="@(Model.TaxRelevanceValue == "confirmed")">Relevant (bestätigt)</option>
+                                        <option value="rejected" selected="@(Model.TaxRelevanceValue == "rejected")">Abgelehnt</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="label" for="f-taxyear">Steuerjahr</label>
+                                    <input id="f-taxyear" type="number" min="1900" max="2200" class="input" data-field="@FieldKeys.TaxYear" value="@d.TaxYear" data-original="@d.TaxYear" />
+                                </div>
+                                <div class="col-span-2">
+                                    <label class="label" for="f-taxcat">Steuerkategorie</label>
+                                    <select id="f-taxcat" class="select" data-field="@FieldKeys.TaxCategory" data-original="@d.TaxCategoryKey">
+                                        <option value="">– keine –</option>
+                                        @foreach (var tc in Dms.Core.Domain.Catalog.TaxCategories) { <option value="@tc.Key" selected="@(tc.Key == d.TaxCategoryKey)">@tc.Name</option> }
+                                    </select>
+                                    @if (Model.TaxReason is not null) { <p class="hint mt-1"><i class="fa-solid fa-robot mr-1"></i>@Model.TaxReason</p> }
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="label" for="f-summary">Zusammenfassung</label>
+                            <textarea id="f-summary" class="textarea" rows="3" data-field="@FieldKeys.Summary" data-original="@d.Summary" maxlength="4000">@d.Summary</textarea>
+                        </div>
+                        <div>
+                            <label class="label" for="f-notes">Eigene Notizen</label>
+                            <textarea id="f-notes" class="textarea" rows="2" data-field="notes" data-original="@d.Notes" maxlength="10000" placeholder="Nur für Sie sichtbar im Archiv, wird bei der Suche berücksichtigt">@d.Notes</textarea>
+                        </div>
+
+                        <div>
+                            <div class="mb-2 flex items-center justify-between">
+                                <span class="text-sm font-medium">Erkannte Angaben</span>
+                                @if (canEdit)
+                                {
+                                    <select class="select w-auto py-1 text-xs" data-add-field aria-label="Feld hinzufügen">
+                                        <option value="">+ Feld hinzufügen</option>
+                                        @foreach (var (key, label) in FieldKeys.Labels.Where(l => !Dms.Web.Pages.Documents.DetailsModel.CoreKeys.Contains(l.Key) && l.Key != FieldKeys.TaxReason && Model.Field(l.Key) is null))
+                                        {
+                                            <option value="@key" data-kind="@(FieldKeys.DateFields.Contains(key) ? "date" : FieldKeys.AmountFields.Contains(key) ? "amount" : "text")">@label</option>
+                                        }
+                                    </select>
+                                }
+                            </div>
+                            <div class="space-y-2" data-extra-fields>
+                                @foreach (var f in Model.Fields.Where(f => !Dms.Web.Pages.Documents.DetailsModel.CoreKeys.Contains(f.Key) && f.Key != FieldKeys.TaxReason))
+                                {
+                                    var isDate = FieldKeys.DateFields.Contains(f.Key);
+                                    var isAmount = FieldKeys.AmountFields.Contains(f.Key);
+                                    var display = isAmount && decimal.TryParse(f.Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var amount) ? amount.ToString("0.00", Ui.German) : f.Value;
+                                    <div class="grid grid-cols-[9rem_1fr_auto] items-center gap-2">
+                                        <label class="truncate text-sm text-slate-600 dark:text-slate-300" for="x-@f.Key" title="@f.Label">@f.Label</label>
+                                        <input id="x-@f.Key" class="input py-1 text-sm @(isAmount ? "text-right" : "") @(f.Key == FieldKeys.Iban ? "font-mono" : "")" type="@(isDate ? "date" : "text")" inputmode="@(isAmount ? "decimal" : null)" data-kind="@(isDate ? "date" : isAmount ? "amount" : "text")" data-field="@f.Key" value="@display" data-original="@display" />
+                                        <span class="flex items-center gap-1 text-xs">
+                                            @switch (f.Evidence)
+                                            {
+                                                case EvidenceStatus.Verified: <i class="fa-solid fa-circle-check text-emerald-500" title="Im Dokument belegt@(f.EvidenceText is null ? "" : ": " + f.EvidenceText)"></i>; break;
+                                                case EvidenceStatus.Unverified: <i class="fa-solid fa-circle-question text-amber-500" title="Nicht im Text belegt – bitte prüfen@(f.Note is null ? "" : " (" + f.Note + ")")"></i>; break;
+                                                default: <i class="fa-solid fa-circle-xmark text-red-500" title="Verworfen@(f.Note is null ? "" : ": " + f.Note)"></i>; break;
+                                            }
+                                            @if (f.Page is not null)
+                                            {
+                                                <button type="button" class="text-brand-600 hover:underline" data-goto-page="@f.Page" data-find="@(f.EvidenceText ?? f.Value)" title="Fundstelle zeigen">S.@f.Page</button>
+                                            }
+                                        </span>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </fieldset>
+
+                    @if (Model.Related.Count > 0 || Model.SameSender.Count > 0 || Model.Similar.Count > 0)
+                    {
+                        <div class="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                            <div class="text-sm font-medium"><i class="fa-solid fa-link mr-1 text-slate-400"></i>Verknüpfte Dokumente</div>
+                            @if (Model.Related.Count > 0)
+                            {
+                                <div>
+                                    <div class="muted mb-1 text-xs">Versionen &amp; Duplikate</div>
+                                    <ul class="space-y-1 text-sm">
+                                        @foreach (var (relId, relTitle) in Model.Related)
+                                        {
+                                            <li><a class="text-brand-600 hover:underline" href="/Documents/@relId"><i class="fa-solid fa-code-branch mr-1 text-xs"></i>@(relTitle ?? "Dokument")</a></li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                            @if (Model.SameSender.Count > 0)
+                            {
+                                <div>
+                                    <div class="muted mb-1 text-xs">Weitere von @d.Correspondent?.Name · <a class="text-brand-600 hover:underline" href="/Documents?correspondentId=@d.CorrespondentId">alle anzeigen</a></div>
+                                    <ul class="space-y-1 text-sm">
+                                        @foreach (var x in Model.SameSender)
+                                        {
+                                            <li class="flex gap-2"><a class="min-w-0 flex-1 truncate text-brand-600 hover:underline" href="/Documents/@x.Id">@x.Title</a><span class="muted shrink-0 text-xs">@Ui.Date(x.Date)</span></li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                            @if (Model.Similar.Count > 0)
+                            {
+                                <div>
+                                    <div class="muted mb-1 text-xs">Inhaltlich ähnlich</div>
+                                    <ul class="space-y-1 text-sm">
+                                        @foreach (var x in Model.Similar)
+                                        {
+                                            <li class="flex gap-2"><a class="min-w-0 flex-1 truncate text-brand-600 hover:underline" href="/Documents/@x.Id">@x.Title</a><span class="muted shrink-0 text-xs">@x.Hint</span></li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (canEdit)
+                    {
+                        <div class="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+                            <label class="flex items-center gap-2 text-xs" title="Künftige Dokumente dieses Absenders automatisch so einordnen">
+                                <input type="checkbox" class="checkbox" data-remember-rule /> Typ/Kategorie für diesen Absender merken
+                            </label>
+                            <span class="muted text-xs" data-dirty-hint hidden>Ungespeicherte Änderungen</span>
+                            <button type="submit" class="btn btn-primary ml-auto" data-save><i class="fa-solid fa-floppy-disk"></i>Speichern</button>
+                        </div>
+                    }
+                </form>
+            </div>
+
+            <!-- KI -->
+            <div class="hidden space-y-4 p-4" data-panel="ai" role="tabpanel">
+                <div class="grid grid-cols-2 gap-3 text-sm">
+                    <div><div class="muted text-xs">KI-Status</div>@Markup.Badge(Ui.Ai(d.AiStatus))</div>
+                    <div><div class="muted text-xs">Semantik-Index</div>@Markup.Badge(Ui.Ai(d.EmbeddingStatus))</div>
+                    <div><div class="muted text-xs">Sprache</div>@(d.Language ?? "–")</div>
+                    <div><div class="muted text-xs">OCR</div>@Ui.Ocr(d.OcrStatus)</div>
+                </div>
+                @if (Model.Analysis is { } a)
+                {
+                    <div class="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+                        <div class="grid grid-cols-2 gap-2">
+                            <div><span class="muted text-xs">Modell</span><div class="font-mono">@a.Model</div></div>
+                            <div><span class="muted text-xs">Prompt-Version</span><div class="font-mono">@a.PromptVersion</div></div>
+                            <div><span class="muted text-xs">Sicherheit</span><div>@(a.Confidence is null ? "–" : $"{a.Confidence:P0}")</div></div>
+                            <div><span class="muted text-xs">Dauer</span><div>@Ui.Duration(a.DurationMs)</div></div>
+                            <div><span class="muted text-xs">Eingabe</span><div>@Ui.Number(a.InputChars) Zeichen@(a.UsedImages ? " + Seitenbilder" : "")</div></div>
+                            <div><span class="muted text-xs">Analysiert</span><div>@Ui.DateTime(a.CreatedAt)</div></div>
+                        </div>
+                    </div>
+                    @if (a.Warnings.Count > 0)
+                    {
+                        <div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation mt-0.5"></i><div><strong>Hinweise der Prüfung</strong><ul class="mt-1 list-inside list-disc">@foreach (var w in a.Warnings) { <li>@w</li> }</ul></div></div>
+                    }
+                }
+                else
+                {
+                    <p class="muted text-sm">Für dieses Dokument liegt noch keine KI-Auswertung vor.</p>
+                }
+                <p class="hint">KI-Vorschläge werden gegen den Dokumenttext geprüft. Nicht belegte Angaben sind mit <i class="fa-solid fa-circle-question text-amber-500"></i> markiert. Manuell geänderte Felder werden von späteren Analysen nicht überschrieben.</p>
+                @if (canEdit)
+                {
+                    <button type="button" class="btn btn-secondary" data-reprocess="Classify"><i class="fa-solid fa-robot"></i>KI-Auswertung erneut ausführen</button>
+                }
+            </div>
+
+            <!-- Text -->
+            <div class="hidden p-4" data-panel="text" role="tabpanel">
+                <div class="space-y-4" data-text-pages><p class="muted text-sm"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Wird geladen …</p></div>
+            </div>
+
+            <!-- Verlauf -->
+            <div class="hidden space-y-5 p-4" data-panel="history" role="tabpanel">
+                <div>
+                    <h3 class="mb-2 text-sm font-medium">Verarbeitungsschritte</h3>
+                    @if (Model.Steps.Count == 0)
+                    {
+                        <p class="muted text-sm">Noch keine Schritte protokolliert.</p>
+                    }
+                    else
+                    {
+                        <ul class="space-y-2 text-sm">
+                            @foreach (var s in Model.Steps)
+                            {
+                                <li class="flex items-start gap-2">
+                                    @Markup.Badge(Ui.StepStatus(s.Status))
+                                    <div class="min-w-0 flex-1">
+                                        <div class="font-medium">@Ui.Step(s.Step)<span class="muted ml-2 text-xs font-normal">@s.Engine @s.EngineVersion</span></div>
+                                        <div class="muted text-xs">@Ui.DateTime(s.FinishedAt ?? s.StartedAt)@(s.DurationMs is null ? "" : " · " + Ui.Duration(s.DurationMs))</div>
+                                        @if (!string.IsNullOrEmpty(s.Message)) { <div class="text-xs break-words">@s.Message</div> }
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                        @if (editor)
+                        {
+                            <a class="mt-2 inline-block text-xs text-brand-600 hover:underline" href="/Processing?documentId=@d.Id#logs">Protokoll zu diesem Dokument anzeigen</a>
+                        }
+                    }
+                </div>
+                <div>
+                    <h3 class="mb-2 text-sm font-medium">Fundorte</h3>
+                    <ul class="space-y-2 text-sm">
+                        @foreach (var l in Model.Locations)
+                        {
+                            <li class="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                                <div class="flex items-center gap-2"><span class="badge @(l.Status == LocationStatus.Present ? "badge-green" : "badge-yellow")">@(l.Status == LocationStatus.Present ? "vorhanden" : "fehlt")</span><span class="font-medium">@l.Source</span><span class="muted text-xs">@Ui.SourceKind(l.Kind)</span></div>
+                                <div class="mt-1 font-mono text-xs break-all">@l.Path</div>
+                                <div class="muted text-xs">zuletzt gesehen @Ui.DateTime(l.LastSeen)@(l.MissingSince is null ? "" : " · fehlt seit " + Ui.DateTime(l.MissingSince))</div>
+                            </li>
+                        }
+                        @if (Model.Locations.Count == 0) { <li class="muted">Keine Fundorte.</li> }
+                    </ul>
+                </div>
+                <div>
+                    <h3 class="mb-2 text-sm font-medium">Historie</h3>
+                    <ol class="relative space-y-3 border-l border-slate-200 pl-4 text-sm dark:border-slate-700">
+                        @foreach (var v in Model.History)
+                        {
+                            <li>
+                                <span class="absolute -left-1.5 mt-1.5 size-3 rounded-full bg-brand-500"></span>
+                                <div class="font-medium">@Dms.Web.Pages.Documents.DetailsModel.VersionLabel(v.Kind)</div>
+                                <div class="muted text-xs">@Ui.DateTime(v.CreatedAt)</div>
+                                @if (v.RelativePath is not null) { <div class="font-mono text-xs break-all">@(v.PreviousRelativePath is null ? "" : v.PreviousRelativePath + " → ")@v.RelativePath</div> }
+                                @if (v.RelatedDocumentId is { } rel) { <a class="text-xs text-brand-600 hover:underline" href="/Documents/@rel">@(Model.Related.TryGetValue(rel.ToString(), out var t) ? t : "verknüpftes Dokument")</a> }
+                            </li>
+                        }
+                    </ol>
+                </div>
+            </div>
+
+            <!-- Datei -->
+            <div class="hidden p-4" data-panel="file" role="tabpanel">
+                <dl class="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-2 text-sm">
+                    <dt class="muted">Dateiname</dt><dd class="break-all">@d.OriginalFileName</dd>
+                    <dt class="muted">Format</dt><dd><i class="fa-solid @Ui.FormatIcon(d.Format) mr-1"></i>@Ui.FormatLabel(d.Format) <span class="muted">(@d.MimeType)</span></dd>
+                    <dt class="muted">Größe</dt><dd>@Ui.Size(d.SizeBytes)</dd>
+                    <dt class="muted">Seiten</dt><dd>@d.PageCount</dd>
+                    <dt class="muted">Textebene</dt><dd>@(d.HasTextLayer ? "ja" : "nein") · OCR: @Ui.Ocr(d.OcrStatus)</dd>
+                    <dt class="muted">Importiert</dt><dd>@Ui.DateTime(d.ImportedAt)</dd>
+                    <dt class="muted">Dateidatum</dt><dd>@Ui.DateTime(d.FileModifiedAt)</dd>
+                    <dt class="muted">Verarbeitet</dt><dd>@Ui.DateTime(d.ProcessedAt)</dd>
+                    <dt class="muted">Geändert</dt><dd>@Ui.DateTime(d.UpdatedAt)</dd>
+                    <dt class="muted">SHA-256</dt><dd class="font-mono text-xs break-all">@d.Sha256 <button type="button" class="ml-1 text-brand-600" data-copy="@d.Sha256" title="Kopieren" aria-label="Prüfsumme kopieren"><i class="fa-regular fa-copy"></i></button></dd>
+                    <dt class="muted">Dokument-ID</dt><dd class="font-mono text-xs break-all">@d.Id</dd>
+                </dl>
+            </div>
+        </section>
+    </div>
+</div>
+
+@section Head {
+    @if (Model.ViewerKind == "pdf")
+    {
+        <link rel="stylesheet" href="~/lib/pdfjs/web/pdf_viewer.css" />
+    }
+}
+@section Scripts {
+    <script type="module" src="~/js/details.js" asp-append-version="true"></script>
+}

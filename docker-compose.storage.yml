@@ -1,0 +1,10 @@
+services:
+  postgres:
+    volumes: !override
+      - type: bind
+        source: ${DMS_POSTGRES_DATA_DIR:-/var/lib/localdms/postgres}
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+          selinux: z
+

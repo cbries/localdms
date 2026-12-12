@@ -1,0 +1,28 @@
+@page
+@model Dms.Web.Pages.Account.LoginModel
+@{
+    ViewData["Title"] = "Anmelden";
+    Layout = "_AuthLayout";
+}
+<div class="card">
+    <div class="card-body">
+        <h1 class="mb-4 text-lg font-semibold">Anmelden</h1>
+        <form method="post" class="space-y-4">
+            <input type="hidden" asp-for="ReturnUrl" />
+            <div asp-validation-summary="ModelOnly" class="alert alert-error empty:hidden"></div>
+            <div>
+                <label class="label" asp-for="Input.UserName"></label>
+                <input class="input" asp-for="Input.UserName" autocomplete="username" autofocus />
+                <span class="field-error" asp-validation-for="Input.UserName"></span>
+            </div>
+            <div>
+                <label class="label" asp-for="Input.Password"></label>
+                <input class="input" asp-for="Input.Password" autocomplete="current-password" />
+                <span class="field-error" asp-validation-for="Input.Password"></span>
+            </div>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" asp-for="Input.RememberMe" /> Angemeldet bleiben</label>
+            <button type="submit" class="btn btn-primary w-full"><i class="fa-solid fa-right-to-bracket"></i>Anmelden</button>
+        </form>
+    </div>
+</div>
+<p class="muted mt-4 text-center text-xs">Passwort vergessen? Ein Administrator kann es unter <em>Einstellungen → Benutzer</em> zurücksetzen.</p>

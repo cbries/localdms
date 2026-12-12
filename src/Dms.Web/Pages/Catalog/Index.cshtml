@@ -1,0 +1,327 @@
+@page
+@model Dms.Web.Pages.Catalog.IndexModel
+@using Dms.Web.Pages.Catalog
+@{
+    ViewData["Title"] = "Kategorien & Regeln";
+    var isTypes = Model.Tab == "types";
+    var kindLabel = isTypes ? "Dokumenttyp" : "Kategorie";
+    var taxCategories = Dms.Core.Domain.Catalog.TaxCategories;
+}
+@functions {
+    private static string Swatch(string color) => $"background-color:{Ui.Color(color)}1f;color:{Ui.Color(color)}";
+}
+@{
+    async Task ItemForm(IndexModel.ItemRow? item)
+    {
+        var prefix = item is null ? "new" : item.Id.ToString("N")[..8];
+        <form method="post" asp-page-handler="SaveItem" class="grid gap-3 sm:grid-cols-2">
+            <input type="hidden" name="kind" value="@Model.Tab" />
+            @if (item is not null) { <input type="hidden" name="id" value="@item.Id" /> }
+            <div>
+                <label class="label" for="@prefix-name">Name</label>
+                <input id="@prefix-name" name="name" class="input" required maxlength="100" value="@item?.Name" />
+            </div>
+            <div>
+                <label class="label" for="@prefix-key">Schlüssel</label>
+                @if (item is null)
+                {
+                    <input id="@prefix-key" name="key" class="input font-mono" pattern="[a-z][a-z0-9_]{1,49}" placeholder="wird aus dem Namen erzeugt" />
+                    <p class="hint">Interne Kennung für KI und Regeln, später nicht änderbar.</p>
+                }
+                else
+                {
+                    <input id="@prefix-key" class="input font-mono" value="@item.Key" disabled />
+                }
+            </div>
+            <div>
+                <label class="label" for="@prefix-icon">Symbol</label>
+                <div class="flex items-center gap-2">
+                    <span class="flex size-9 shrink-0 items-center justify-center rounded-lg" style="@Swatch(item?.Color ?? "#64748b")" data-icon-preview><i class="fa-solid @(item?.Icon ?? (isTypes ? "fa-file-lines" : "fa-folder"))"></i></span>
+                    <input id="@prefix-icon" name="icon" class="input font-mono" list="icon-suggestions" value="@(item?.Icon ?? (isTypes ? "fa-file-lines" : "fa-folder"))" pattern="fa-[a-z0-9\-]{1,40}" data-icon-input />
+                </div>
+            </div>
+            <div class="grid grid-cols-[auto_1fr] gap-3">
+                <div>
+                    <label class="label" for="@prefix-color">Farbe</label>
+                    <input id="@prefix-color" type="color" name="color" class="h-[38px] w-14 cursor-pointer rounded-lg border border-slate-300 bg-white p-1 dark:border-slate-600 dark:bg-slate-800" value="@(item?.Color ?? "#64748b")" data-color-input />
+                </div>
+                <div>
+                    <label class="label" for="@prefix-sort">Reihenfolge</label>
+                    <input id="@prefix-sort" type="number" name="sortOrder" class="input" value="@(item?.SortOrder ?? (Model.Items.Count == 0 ? 10 : Model.Items.Max(i => i.SortOrder) + 10))" />
+                </div>
+            </div>
+            <div class="sm:col-span-2">
+                <label class="label" for="@prefix-desc">Beschreibung <span class="muted font-normal">(hilft der KI bei der Zuordnung)</span></label>
+                <textarea id="@prefix-desc" name="description" class="textarea" rows="2" maxlength="500">@item?.Description</textarea>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="isActive" value="true" checked="@(item?.IsActive ?? true)" /> Aktiv (für KI und Auswahl verfügbar)</label>
+                <button type="submit" class="btn btn-primary ml-auto"><i class="fa-solid fa-floppy-disk"></i>@(item is null ? "Anlegen" : "Speichern")</button>
+            </div>
+        </form>
+    }
+
+    async Task RuleForm(IndexModel.RuleRow? rule)
+    {
+        var prefix = rule is null ? "rnew" : "r" + rule.Id.ToString("N")[..8];
+        <form method="post" asp-page-handler="SaveRule" class="grid gap-3 sm:grid-cols-2">
+            @if (rule is not null) { <input type="hidden" name="id" value="@rule.Id" /> }
+            <div>
+                <label class="label" for="@prefix-corr">Wenn der Absender … ist</label>
+                <input id="@prefix-corr" name="correspondent" class="input" required maxlength="200" value="@rule?.Correspondent" list="@prefix-corr-list" data-correspondent-suggest autocomplete="off" />
+                <datalist id="@prefix-corr-list"></datalist>
+                <p class="hint">Schreibweise und Rechtsform (GmbH, AG …) spielen keine Rolle.</p>
+            </div>
+            <div>
+                <label class="label" for="@prefix-when">… und der Dokumenttyp (optional)</label>
+                <select id="@prefix-when" name="whenType" class="select">
+                    <option value="">beliebig</option>
+                    @foreach (var t in Model.TypeOptions) { <option value="@t.Key" selected="@(t.Key == rule?.WhenType)">@t.Name</option> }
+                </select>
+            </div>
+            <div>
+                <label class="label" for="@prefix-type">dann Dokumenttyp setzen</label>
+                <select id="@prefix-type" name="setType" class="select">
+                    <option value="">nicht ändern</option>
+                    @foreach (var t in Model.TypeOptions) { <option value="@t.Key" selected="@(t.Key == rule?.SetType)">@t.Name</option> }
+                </select>
+            </div>
+            <div>
+                <label class="label" for="@prefix-cat">dann Kategorie setzen</label>
+                <select id="@prefix-cat" name="setCategory" class="select">
+                    <option value="">nicht ändern</option>
+                    @foreach (var c in Model.CategoryOptions) { <option value="@c.Key" selected="@(c.Key == rule?.SetCategory)">@c.Name</option> }
+                </select>
+            </div>
+            <div>
+                <label class="label" for="@prefix-tax">Steuerkategorie</label>
+                <select id="@prefix-tax" name="setTax" class="select">
+                    <option value="">nicht ändern</option>
+                    @foreach (var tc in taxCategories) { <option value="@tc.Key" selected="@(tc.Key == rule?.SetTax)">@tc.Name</option> }
+                </select>
+            </div>
+            <div>
+                <label class="label" for="@prefix-tags">Tags hinzufügen</label>
+                <input id="@prefix-tags" name="addTags" class="input" value="@(rule is null ? "" : string.Join(", ", rule.AddTags))" placeholder="durch Komma getrennt" list="@prefix-tag-list" data-tag-suggest autocomplete="off" />
+                <datalist id="@prefix-tag-list"></datalist>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="isActive" value="true" checked="@(rule?.IsActive ?? true)" /> Aktiv</label>
+                <button type="submit" class="btn btn-primary ml-auto"><i class="fa-solid fa-floppy-disk"></i>@(rule is null ? "Regel anlegen" : "Speichern")</button>
+            </div>
+        </form>
+    }
+}
+
+<div class="space-y-5">
+    <div>
+        <h1 class="text-2xl font-semibold">Kategorien &amp; Regeln</h1>
+        <p class="muted mt-1 text-sm">Ordnungssystem des Archivs. Aktive Dokumenttypen und Kategorien stehen der KI bei der Einordnung zur Verfügung; Regeln haben Vorrang vor KI-Vorschlägen.</p>
+    </div>
+
+    <nav class="tabs" aria-label="Bereiche">
+        @foreach (var (key, label, icon) in IndexModel.Tabs)
+        {
+            <a class="tab @(key == Model.Tab ? "active" : "")" href="/Catalog?tab=@key" aria-current="@(key == Model.Tab ? "page" : null)"><i class="fa-solid @icon mr-1.5"></i>@label</a>
+        }
+    </nav>
+
+    <datalist id="icon-suggestions">
+        @foreach (var icon in IndexModel.IconSuggestions) { <option value="@icon"></option> }
+    </datalist>
+
+    @if (Model.Tab is "types" or "categories")
+    {
+        <details class="card group" open="@(Model.Items.Count == 0)">
+            <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-medium"><i class="fa-solid fa-plus text-brand-600"></i>@kindLabel anlegen<i class="fa-solid fa-chevron-down muted ml-auto text-xs transition group-open:rotate-180"></i></summary>
+            <div class="border-t border-slate-100 p-4 dark:border-slate-800">@{ await ItemForm(null); }</div>
+        </details>
+
+        <div class="card overflow-hidden">
+            <table class="table">
+                <thead>
+                    <tr><th>@kindLabel</th><th class="hidden md:table-cell">Beschreibung</th><th class="text-right">Dokumente</th><th class="hidden text-right sm:table-cell">Regeln</th><th>Status</th><th class="text-right"><span class="sr-only">Aktionen</span></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr class="@(item.IsActive ? "" : "opacity-60")">
+                            <td>
+                                <div class="flex items-center gap-3">
+                                    <span class="flex size-9 shrink-0 items-center justify-center rounded-lg" style="@Swatch(item.Color)"><i class="fa-solid @Ui.Icon(item.Icon)"></i></span>
+                                    <div class="min-w-0"><div class="font-medium">@item.Name</div><div class="muted font-mono text-xs">@item.Key</div></div>
+                                </div>
+                            </td>
+                            <td class="hidden max-w-md text-sm md:table-cell"><span class="line-clamp-2">@item.Description</span></td>
+                            <td class="text-right"><a class="text-brand-600 hover:underline" href="/Documents?@(isTypes ? "type" : "category")=@item.Key">@Ui.Number(item.Documents)</a></td>
+                            <td class="hidden text-right sm:table-cell">@item.Rules</td>
+                            <td>@if (item.IsActive) { <span class="badge badge-green">aktiv</span> } else { <span class="badge badge-gray">inaktiv</span> }</td>
+                            <td class="text-right whitespace-nowrap">
+                                <button type="button" class="btn-icon" data-toggle-row="edit-@item.Id" title="Bearbeiten" aria-label="@item.Name bearbeiten" aria-expanded="false"><i class="fa-solid fa-pen"></i></button>
+                                @if (item.Documents == 0 && item.Rules == 0)
+                                {
+                                    <form method="post" asp-page-handler="DeleteItem" class="inline">
+                                        <input type="hidden" name="kind" value="@Model.Tab" /><input type="hidden" name="id" value="@item.Id" />
+                                        <button type="submit" class="btn-icon text-red-600" title="Löschen" aria-label="@item.Name löschen" data-confirm="„@item.Name“ endgültig löschen?"><i class="fa-solid fa-trash-can"></i></button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                        <tr id="edit-@item.Id" hidden>
+                            <td colspan="6" class="bg-slate-50 dark:bg-slate-800/40">@{ await ItemForm(item); }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (Model.Tab == "tags")
+    {
+        <form method="get" class="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="tab" value="tags" />
+            <input type="search" name="q" value="@Model.Filter" class="input max-w-xs" placeholder="Tags filtern" aria-label="Tags filtern" />
+            <button class="btn btn-secondary" type="submit"><i class="fa-solid fa-filter"></i>Filtern</button>
+            <span class="muted text-sm">@Ui.Number(Model.TotalCount) Tags@(Model.TotalCount > IndexModel.ListLimit ? $", die {IndexModel.ListLimit} meistverwendeten werden angezeigt" : "")</span>
+        </form>
+        <p class="hint">Tags entstehen automatisch durch die KI oder beim Bearbeiten. Benennen Sie einen Tag wie einen vorhandenen, werden beide zusammengeführt.</p>
+        @if (Model.TagRows.Count == 0)
+        {
+            <div class="card muted p-8 text-center text-sm">Keine Tags vorhanden.</div>
+        }
+        else
+        {
+            <div class="card overflow-hidden">
+                <table class="table">
+                    <thead><tr><th>Tag</th><th class="text-right">Dokumente</th><th class="text-right"><span class="sr-only">Aktionen</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var tag in Model.TagRows)
+                        {
+                            <tr>
+                                <td>@Markup.Chip(tag.Name, tag.Color, "fa-tag")</td>
+                                <td class="text-right"><a class="text-brand-600 hover:underline" href="/Documents?tag=@Uri.EscapeDataString(tag.Name)">@Ui.Number(tag.Documents)</a></td>
+                                <td class="text-right whitespace-nowrap">
+                                    <button type="button" class="btn-icon" data-toggle-row="tag-@tag.Id" title="Bearbeiten" aria-label="@tag.Name bearbeiten" aria-expanded="false"><i class="fa-solid fa-pen"></i></button>
+                                    <form method="post" asp-page-handler="DeleteTag" class="inline">
+                                        <input type="hidden" name="id" value="@tag.Id" />
+                                        <button type="submit" class="btn-icon text-red-600" title="Löschen" aria-label="@tag.Name löschen" data-confirm="Tag „@tag.Name“ löschen und bei @tag.Documents Dokumenten entfernen?"><i class="fa-solid fa-trash-can"></i></button>
+                                    </form>
+                                </td>
+                            </tr>
+                            <tr id="tag-@tag.Id" hidden>
+                                <td colspan="3" class="bg-slate-50 dark:bg-slate-800/40">
+                                    <form method="post" asp-page-handler="SaveTag" class="flex flex-wrap items-end gap-3">
+                                        <input type="hidden" name="id" value="@tag.Id" />
+                                        <div class="min-w-48 flex-1"><label class="label" for="tn-@tag.Id">Name</label><input id="tn-@tag.Id" name="name" class="input" value="@tag.Name" maxlength="60" required /></div>
+                                        <div><label class="label" for="tc-@tag.Id">Farbe</label><input id="tc-@tag.Id" type="color" name="color" value="@tag.Color" class="h-[38px] w-14 cursor-pointer rounded-lg border border-slate-300 bg-white p-1 dark:border-slate-600 dark:bg-slate-800" /></div>
+                                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i>Speichern</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+    else if (Model.Tab == "correspondents")
+    {
+        <form method="get" class="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="tab" value="correspondents" />
+            <input type="search" name="q" value="@Model.Filter" class="input max-w-xs" placeholder="Absender filtern" aria-label="Absender filtern" />
+            <button class="btn btn-secondary" type="submit"><i class="fa-solid fa-filter"></i>Filtern</button>
+            <span class="muted text-sm">@Ui.Number(Model.TotalCount) Absender@(Model.TotalCount > IndexModel.ListLimit ? $", die {IndexModel.ListLimit} häufigsten werden angezeigt" : "")</span>
+        </form>
+        <p class="hint">Absender werden von der KI erkannt. Geben Sie beim Umbenennen den Namen eines vorhandenen Absenders ein, um Dubletten zusammenzuführen (z. B. „Telekom“ und „Telekom Deutschland GmbH“).</p>
+        @if (Model.Correspondents.Count == 0)
+        {
+            <div class="card muted p-8 text-center text-sm">Keine Absender vorhanden.</div>
+        }
+        else
+        {
+            <div class="card overflow-hidden">
+                <table class="table">
+                    <thead><tr><th>Absender</th><th class="hidden md:table-cell">Notiz</th><th class="text-right">Dokumente</th><th class="text-right"><span class="sr-only">Aktionen</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var c in Model.Correspondents)
+                        {
+                            <tr>
+                                <td class="font-medium">@c.Name</td>
+                                <td class="hidden max-w-md text-sm md:table-cell"><span class="line-clamp-1">@c.Notes</span></td>
+                                <td class="text-right"><a class="text-brand-600 hover:underline" href="/Documents?correspondentId=@c.Id">@Ui.Number(c.Documents)</a></td>
+                                <td class="text-right whitespace-nowrap">
+                                    <button type="button" class="btn-icon" data-toggle-row="c-@c.Id" title="Bearbeiten" aria-label="@c.Name bearbeiten" aria-expanded="false"><i class="fa-solid fa-pen"></i></button>
+                                    <form method="post" asp-page-handler="DeleteCorrespondent" class="inline">
+                                        <input type="hidden" name="id" value="@c.Id" />
+                                        <button type="submit" class="btn-icon text-red-600" title="Löschen" aria-label="@c.Name löschen" data-confirm="Absender „@c.Name“ löschen? Bei @c.Documents Dokumenten wird der Absender entfernt."><i class="fa-solid fa-trash-can"></i></button>
+                                    </form>
+                                </td>
+                            </tr>
+                            <tr id="c-@c.Id" hidden>
+                                <td colspan="4" class="bg-slate-50 dark:bg-slate-800/40">
+                                    <form method="post" asp-page-handler="SaveCorrespondent" class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                                        <input type="hidden" name="id" value="@c.Id" />
+                                        <div><label class="label" for="cn-@c.Id">Name</label><input id="cn-@c.Id" name="name" class="input" value="@c.Name" maxlength="200" required list="cl-@c.Id" data-correspondent-suggest autocomplete="off" /><datalist id="cl-@c.Id"></datalist></div>
+                                        <div><label class="label" for="cno-@c.Id">Notiz</label><input id="cno-@c.Id" name="notes" class="input" value="@c.Notes" maxlength="2000" /></div>
+                                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i>Speichern</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="alert alert-info"><i class="fa-solid fa-lightbulb mt-0.5"></i><div>Regeln entstehen auch automatisch, wenn Sie beim Bearbeiten eines Dokuments „Typ/Kategorie für diesen Absender merken“ wählen. Bei mehreren passenden Regeln gewinnt die spezifischere (mit Dokumenttyp-Bedingung).</div></div>
+        <details class="card group" open="@(Model.Rules.Count == 0)">
+            <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-medium"><i class="fa-solid fa-plus text-brand-600"></i>Regel anlegen<i class="fa-solid fa-chevron-down muted ml-auto text-xs transition group-open:rotate-180"></i></summary>
+            <div class="border-t border-slate-100 p-4 dark:border-slate-800">@{ await RuleForm(null); }</div>
+        </details>
+        @if (Model.Rules.Count > 0)
+        {
+            <div class="card overflow-hidden">
+                <table class="table">
+                    <thead><tr><th>Absender</th><th>Aktionen</th><th class="hidden text-right sm:table-cell">Angewendet</th><th>Status</th><th class="text-right"><span class="sr-only">Aktionen</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var rule in Model.Rules)
+                        {
+                            <tr class="@(rule.IsActive ? "" : "opacity-60")">
+                                <td>
+                                    <div class="font-medium">@rule.Correspondent</div>
+                                    @if (rule.WhenType is not null) { <div class="muted text-xs">nur bei Typ „@Model.TypeName(rule.WhenType)“</div> }
+                                </td>
+                                <td>
+                                    <div class="flex flex-wrap gap-1 text-xs">
+                                        @if (rule.SetType is not null) { <span class="badge badge-blue">Typ: @Model.TypeName(rule.SetType)</span> }
+                                        @if (rule.SetCategory is not null) { <span class="badge badge-purple">Kategorie: @Model.CategoryName(rule.SetCategory)</span> }
+                                        @if (rule.SetTax is not null) { <span class="badge badge-yellow">Steuer: @(Dms.Core.Domain.Catalog.TaxCategoryName(rule.SetTax) ?? rule.SetTax)</span> }
+                                        @foreach (var tag in rule.AddTags) { <span class="badge badge-gray"><i class="fa-solid fa-tag"></i>@tag</span> }
+                                    </div>
+                                </td>
+                                <td class="hidden text-right sm:table-cell">@rule.TimesApplied×</td>
+                                <td>
+                                    <form method="post" asp-page-handler="ToggleRule" class="inline">
+                                        <input type="hidden" name="id" value="@rule.Id" />
+                                        <button type="submit" class="badge @(rule.IsActive ? "badge-green" : "badge-gray") cursor-pointer" title="Umschalten">@(rule.IsActive ? "aktiv" : "inaktiv")</button>
+                                    </form>
+                                </td>
+                                <td class="text-right whitespace-nowrap">
+                                    <button type="button" class="btn-icon" data-toggle-row="rule-@rule.Id" title="Bearbeiten" aria-label="Regel bearbeiten" aria-expanded="false"><i class="fa-solid fa-pen"></i></button>
+                                    <form method="post" asp-page-handler="DeleteRule" class="inline">
+                                        <input type="hidden" name="id" value="@rule.Id" />
+                                        <button type="submit" class="btn-icon text-red-600" title="Löschen" aria-label="Regel löschen" data-confirm="Regel für „@rule.Correspondent“ löschen?"><i class="fa-solid fa-trash-can"></i></button>
+                                    </form>
+                                </td>
+                            </tr>
+                            <tr id="rule-@rule.Id" hidden>
+                                <td colspan="5" class="bg-slate-50 dark:bg-slate-800/40">@{ await RuleForm(rule); }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</div>

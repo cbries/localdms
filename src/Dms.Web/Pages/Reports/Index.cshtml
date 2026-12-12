@@ -1,0 +1,211 @@
+@page
+@model Dms.Web.Pages.Reports.IndexModel
+@using Dms.Web.Pages.Reports
+@{
+    ViewData["Title"] = "Steuern & Berichte";
+    var o = Model.Overview;
+    var canEdit = User.IsEditor();
+    var taxCategories = Dms.Core.Domain.Catalog.TaxCategories;
+    string CategoryColor(string? key) => taxCategories.FirstOrDefault(c => c.Key == key)?.Color ?? "#6b7280";
+    string CategoryIcon(string? key) => taxCategories.FirstOrDefault(c => c.Key == key)?.Icon ?? "fa-file-invoice";
+    string? Money(decimal? value, string currency) => value is null ? null : Ui.Amount(value, currency);
+}
+
+<div class="space-y-5">
+    <div class="flex flex-wrap items-end gap-3">
+        <div class="min-w-0 flex-1">
+            <h1 class="text-2xl font-semibold">Steuern &amp; Berichte</h1>
+            <p class="muted mt-1 text-sm">Jahresübersicht potenziell steuerrelevanter Belege für die private Steuererklärung – mit Export für Sie oder Ihre Steuerberatung.</p>
+        </div>
+        <form method="get" class="flex flex-wrap items-end gap-2" data-autosubmit>
+            <div>
+                <label class="label" for="year">Steuerjahr</label>
+                <select id="year" name="year" class="select w-28">
+                    @foreach (var y in o.Years.Union([Model.Year]).OrderDescending()) { <option value="@y" selected="@(y == Model.Year)">@y</option> }
+                </select>
+            </div>
+            <div>
+                <label class="label" for="status">Status</label>
+                <select id="status" name="status" class="select">
+                    @foreach (var (key, label) in IndexModel.StatusOptions) { <option value="@key" selected="@(key == Model.Status)">@label</option> }
+                </select>
+            </div>
+            <div>
+                <label class="label" for="category">Kategorie</label>
+                <select id="category" name="category" class="select">
+                    <option value="">Alle Kategorien</option>
+                    @foreach (var c in taxCategories) { <option value="@c.Key" selected="@(c.Key == Model.Category)">@c.Name</option> }
+                </select>
+            </div>
+            <noscript><button class="btn btn-secondary" type="submit">Anzeigen</button></noscript>
+        </form>
+    </div>
+
+    <div class="alert alert-warning"><i class="fa-solid fa-scale-balanced mt-0.5"></i><div>@o.Disclaimer</div></div>
+
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">Belege @Model.Year</div>
+            <div class="mt-1 text-2xl font-semibold">@Ui.Number(o.Rows.Count)</div>
+            <div class="muted mt-1 text-xs"><span class="text-emerald-600 dark:text-emerald-400">@Model.ConfirmedCount bestätigt</span> · <span class="text-amber-600 dark:text-amber-400">@Model.PotentialCount potenziell</span></div>
+        </div>
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">Rechnungsbeträge</div>
+            <div class="mt-1 text-2xl font-semibold">@Ui.Amount(Model.InvoiceTotal)</div>
+            <div class="muted mt-1 text-xs">@(Model.WithoutAmount > 0 ? $"{Model.WithoutAmount} Beleg(e) ohne erkannten Betrag" : "alle Belege mit Betrag")</div>
+        </div>
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">davon Arbeitskosten</div>
+            <div class="mt-1 text-2xl font-semibold">@Ui.Amount(Model.LaborTotal)</div>
+            <div class="muted mt-1 text-xs">relevant für § 35a EStG (Handwerker, haushaltsnahe Dienste)</div>
+        </div>
+        <div class="card p-4">
+            <div class="muted text-xs font-medium uppercase">Belegte Zahlungen</div>
+            <div class="mt-1 text-2xl font-semibold">@Ui.Amount(Model.PaidTotal)</div>
+            <div class="muted mt-1 text-xs">nur wo ein gezahlter Betrag im Dokument steht</div>
+        </div>
+    </div>
+
+    @if (Model.HasForeignCurrency)
+    {
+        <div class="alert alert-info"><i class="fa-solid fa-coins mt-0.5"></i><div>Einige Belege lauten auf eine Fremdwährung. Summen werden nicht umgerechnet; die Einzelbeträge stehen in der Tabelle.</div></div>
+    }
+    @if (o.WithoutYear > 0)
+    {
+        <div class="alert alert-info"><i class="fa-solid fa-calendar-xmark mt-0.5"></i><div>@o.WithoutYear steuerrelevante Dokument(e) haben weder Datum noch Steuerjahr und erscheinen in keinem Jahr. <a class="underline" href="/Documents?tax=1&amp;sort=ImportedDesc">Dokumente ansehen</a> und Steuerjahr ergänzen.</div></div>
+    }
+
+    <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <section class="card overflow-hidden" aria-labelledby="categories-title">
+            <div class="card-header"><h2 class="card-title" id="categories-title">Nach Kategorie</h2></div>
+            @if (o.Categories.Count == 0)
+            {
+                <div class="muted p-8 text-center text-sm">Für @Model.Year wurden noch keine steuerrelevanten Belege erkannt.</div>
+            }
+            else
+            {
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead><tr><th>Kategorie</th><th class="text-right">Belege</th><th class="text-right">Rechnungsbetrag</th><th class="text-right">Arbeitskosten</th><th class="text-right">Gezahlt</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in o.Categories)
+                            {
+                                <tr>
+                                    <td>
+                                        <a class="inline-flex items-center gap-2 font-medium hover:underline" href="?year=@Model.Year&amp;status=@Model.Status&amp;category=@c.Key">
+                                            <i class="fa-solid @CategoryIcon(c.Key) w-4 text-center" style="color:@CategoryColor(c.Key)"></i>@c.Name
+                                        </a>
+                                        @if (c.WithoutAmount > 0) { <div class="muted text-xs">@c.WithoutAmount ohne Betrag</div> }
+                                    </td>
+                                    <td class="text-right whitespace-nowrap">@c.Count <span class="muted text-xs">(@c.Confirmed ✓)</span></td>
+                                    <td class="text-right whitespace-nowrap">@Ui.Amount(c.InvoiceTotal)</td>
+                                    <td class="text-right whitespace-nowrap">@(c.LaborTotal > 0 ? Ui.Amount(c.LaborTotal) : "–")</td>
+                                    <td class="text-right whitespace-nowrap">@(c.PaidTotal > 0 ? Ui.Amount(c.PaidTotal) : "–")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="card" aria-labelledby="export-title">
+            <div class="card-header"><h2 class="card-title" id="export-title">Export @Model.Year</h2></div>
+            <div class="card-body space-y-2 text-sm">
+                <p class="muted">Exportiert die aktuell gefilterte Auswahl (@Ui.Number(o.Rows.Count) Belege). Abgelehnte Zuordnungen sind nie enthalten.</p>
+                <a class="btn btn-secondary w-full justify-start" href="/api/tax/export/xlsx?@Model.ExportQuery" download><i class="fa-solid fa-file-excel text-emerald-600"></i>Excel-Tabelle (XLSX)</a>
+                <a class="btn btn-secondary w-full justify-start" href="/api/tax/export/csv?@Model.ExportQuery" download><i class="fa-solid fa-file-csv text-sky-600"></i>CSV (Semikolon, UTF-8)</a>
+                <a class="btn btn-secondary w-full justify-start" href="/api/tax/export/zip?@Model.ExportQuery" download data-busy-label="ZIP wird erstellt …"><i class="fa-solid fa-file-zipper text-amber-600"></i>ZIP mit Originalbelegen + Übersicht</a>
+                <p class="hint">Die ZIP-Datei enthält die Originaldokumente, nummeriert passend zur Belegübersicht.</p>
+            </div>
+        </section>
+    </div>
+
+    <section class="card overflow-hidden" aria-labelledby="rows-title">
+        <form method="post" asp-page-handler="Bulk" data-selection-form>
+            <input type="hidden" name="year" value="@Model.Year" />
+            <input type="hidden" name="status" value="@Model.Status" />
+            <input type="hidden" name="category" value="@Model.Category" />
+            <div class="card-header flex-wrap">
+                <h2 class="card-title" id="rows-title">Belege @(Model.Category is null ? "" : "– " + Dms.Core.Domain.Catalog.TaxCategoryName(Model.Category))</h2>
+                @if (canEdit && o.Rows.Count > 0)
+                {
+                    <div class="flex flex-wrap items-center gap-2 text-sm">
+                        <span class="muted" data-selection-count>0 ausgewählt</span>
+                        <label class="sr-only" for="setCategory">Kategorie beim Bestätigen</label>
+                        <select id="setCategory" name="setCategory" class="select py-1 text-sm">
+                            <option value="">Kategorie beibehalten</option>
+                            @foreach (var c in taxCategories) { <option value="@c.Key">als „@c.Name“</option> }
+                        </select>
+                        <button type="submit" name="op" value="confirm" class="btn btn-success btn-sm" data-requires-selection disabled><i class="fa-solid fa-check"></i>Bestätigen</button>
+                        <button type="submit" name="op" value="reject" class="btn btn-secondary btn-sm" data-requires-selection disabled title="Nicht steuerrelevant"><i class="fa-solid fa-ban"></i>Ablehnen</button>
+                        <button type="submit" name="op" value="reset" class="btn btn-ghost btn-sm" data-requires-selection disabled title="Wieder als potenziell markieren"><i class="fa-solid fa-rotate-left"></i>Zurücksetzen</button>
+                    </div>
+                }
+            </div>
+            @if (o.Rows.Count == 0)
+            {
+                <div class="muted p-8 text-center text-sm">
+                    Keine Belege für diese Auswahl.<br />
+                    Steuerrelevante Dokumente werden bei der Verarbeitung automatisch erkannt. Sie können die Zuordnung auch im Dokument unter „Steuer“ selbst setzen.
+                </div>
+            }
+            else
+            {
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                @if (canEdit) { <th class="w-8"><input type="checkbox" class="checkbox" data-select-all-rows aria-label="Alle auswählen" /></th> }
+                                <th class="w-10">Nr.</th>
+                                <th>Beleg</th>
+                                <th>Kategorie</th>
+                                <th>Datum</th>
+                                <th class="text-right">Rechnung</th>
+                                <th class="text-right">Arbeitskosten</th>
+                                <th class="text-right">Gezahlt</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in o.Rows)
+                            {
+                                <tr>
+                                    @if (canEdit) { <td><input type="checkbox" class="checkbox" name="ids" value="@r.DocumentId" aria-label="@r.Title auswählen" data-row-select /></td> }
+                                    <td class="muted font-mono text-xs">@r.Number.ToString("000")</td>
+                                    <td class="max-w-sm">
+                                        <a class="font-medium hover:underline" href="/Documents/@r.DocumentId">@r.Title</a>
+                                        <div class="muted text-xs">@(r.Correspondent ?? "Absender unbekannt")@(r.DocumentType is null ? "" : " · " + r.DocumentType)</div>
+                                        @if (r.Property is not null || r.Person is not null)
+                                        {
+                                            <div class="mt-1 flex flex-wrap gap-1">
+                                                @if (r.Property is not null) { <span class="badge badge-gray"><i class="fa-solid fa-house"></i>@r.Property</span> }
+                                                @if (r.Person is not null) { <span class="badge badge-gray"><i class="fa-solid fa-user"></i>@r.Person</span> }
+                                            </div>
+                                        }
+                                        @if (r.Reason is not null) { <div class="muted mt-1 line-clamp-2 text-xs" title="@r.Reason"><i class="fa-solid fa-robot mr-1"></i>@r.Reason</div> }
+                                    </td>
+                                    <td class="whitespace-nowrap"><i class="fa-solid @CategoryIcon(r.CategoryKey) mr-1" style="color:@CategoryColor(r.CategoryKey)"></i>@r.CategoryName</td>
+                                    <td class="text-xs whitespace-nowrap">
+                                        <div title="Rechnungsdatum">@Ui.Date(r.InvoiceDate ?? r.DocumentDate)</div>
+                                        @if (r.ServicePeriod is not null) { <div class="muted" title="Leistungszeitraum">Leistung: @r.ServicePeriod</div> }
+                                        else if (r.ServiceDate is not null) { <div class="muted" title="Leistungsdatum">Leistung: @Ui.Date(r.ServiceDate)</div> }
+                                        @if (r.PaymentDate is not null) { <div class="text-emerald-700 dark:text-emerald-400" title="Zahlungsdatum">bezahlt: @Ui.Date(r.PaymentDate)</div> }
+                                    </td>
+                                    <td class="text-right whitespace-nowrap">@(Money(r.InvoiceAmount, r.Currency) ?? "–")</td>
+                                    <td class="text-right whitespace-nowrap">@(Money(r.LaborCosts, r.Currency) ?? "–")</td>
+                                    <td class="text-right whitespace-nowrap">@(Money(r.PaidAmount, r.Currency) ?? "–")</td>
+                                    <td>
+                                        @if (r.Relevance == Dms.Core.Domain.TaxRelevance.Confirmed) { <span class="badge badge-green"><i class="fa-solid fa-check"></i>bestätigt</span> }
+                                        else { <span class="badge badge-yellow"><i class="fa-solid fa-question"></i>potenziell</span> }
+                                        @if (!r.HasOriginal) { <div class="mt-1"><span class="badge badge-red" title="Originaldatei nicht verfügbar"><i class="fa-solid fa-file-circle-exclamation"></i>Original fehlt</span></div> }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </form>
+    </section>
+</div>

@@ -1,0 +1,236 @@
+@page
+@model Dms.Web.Pages.Settings.IndexModel
+@using Dms.Infrastructure.Settings
+@{
+    ViewData["Title"] = "Einstellungen";
+    ViewData["SettingsTab"] = "general";
+    var input = Model.Input;
+    var d = Model.Defaults;
+
+    string? ErrorFor(string name) => ViewData.ModelState["Input." + name]?.Errors.FirstOrDefault()?.ErrorMessage;
+
+    async Task Toggle(string name, bool value, bool def, string label, string? hint = null)
+    {
+        await Task.CompletedTask;
+        <div class="flex items-start gap-3 py-2.5">
+            <input type="checkbox" class="checkbox mt-0.5" id="in-@name" name="Input.@name" value="true" checked="@value" />
+            <input type="hidden" name="Input.@name" value="false" />
+            <div class="min-w-0">
+                <label for="in-@name" class="text-sm font-medium">@label</label>
+                @if (value != def) { <span class="badge badge-blue ml-1">geändert</span> }
+                @if (hint is not null) { <p class="hint">@hint <span class="opacity-70">(@Model.DefaultHint(def))</span></p> }
+            </div>
+        </div>
+    }
+
+    async Task Number(string name, double value, double def, string label, string? unit = null, string? hint = null, double? min = null, double? max = null)
+    {
+        await Task.CompletedTask;
+        var error = ErrorFor(name);
+        <div class="py-2.5">
+            <label for="in-@name" class="label">@label @if (value != def) { <span class="badge badge-blue ml-1 align-middle">geändert</span> }</label>
+            <div class="flex items-center gap-2">
+                <input type="number" class="input max-w-40" id="in-@name" name="Input.@name" value="@value.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                       min="@min?.ToString(System.Globalization.CultureInfo.InvariantCulture)" max="@max?.ToString(System.Globalization.CultureInfo.InvariantCulture)" step="1" required aria-invalid="@(error is not null ? "true" : null)" />
+                @if (unit is not null) { <span class="muted text-sm">@unit</span> }
+            </div>
+            @if (error is not null) { <p class="field-error">@error</p> }
+            <p class="hint">@hint @if (hint is not null) { <span class="opacity-70">(@Model.DefaultHint(def))</span> } else { @Model.DefaultHint(def) }</p>
+        </div>
+    }
+}
+
+<div class="space-y-5">
+    <partial name="_SettingsNav" />
+
+    @if (Model.ChangedCount > 0)
+    {
+        <p class="muted text-sm"><i class="fa-solid fa-circle-info mr-1"></i>@Model.ChangedCount Einstellung(en) weichen von den Standardwerten der Konfiguration ab.</p>
+    }
+
+    <form method="post" class="space-y-5" data-dirty-guard novalidate>
+
+        <section class="card" aria-labelledby="sec-ai">
+            <div class="card-header">
+                <h2 class="card-title" id="sec-ai"><i class="fa-solid fa-wand-magic-sparkles mr-1.5 text-brand-600"></i>KI-Funktionen</h2>
+                <a href="/Settings/Models" class="btn btn-ghost btn-sm"><i class="fa-solid fa-robot"></i>Modelle wählen</a>
+            </div>
+            <div class="card-body">
+                <div class="mb-3 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
+                    @if (Model.Ollama?.Available == true && Model.Models is { } m)
+                    {
+                        <div class="flex flex-wrap gap-x-6 gap-y-1">
+                            <span><span class="muted">Analyse:</span> <strong>@(m.Classification ?? "–")</strong></span>
+                            <span><span class="muted">Assistent:</span> <strong>@(m.Chat ?? "–")</strong></span>
+                            <span><span class="muted">Bilder:</span> <strong>@(m.Vision ?? "–")</strong></span>
+                            <span><span class="muted">Embeddings:</span> <strong>@(m.Embedding ?? "–")</strong></span>
+                        </div>
+                        @if (m.Problem is not null) { <p class="mt-1 text-amber-700 dark:text-amber-300">@m.Problem</p> }
+                    }
+                    else
+                    {
+                        <span class="text-amber-700 dark:text-amber-300"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Ollama ist derzeit nicht erreichbar: @Model.Ollama?.Error</span>
+                    }
+                </div>
+                <div class="grid gap-x-8 md:grid-cols-2">
+                    <div class="divide-y divide-slate-100 dark:divide-slate-800">
+                        @{ await Toggle(nameof(input.AiEnabled), input.AiEnabled, d.AiEnabled, "KI-Funktionen aktiv", "Hauptschalter für Klassifizierung, Extraktion, Embeddings und Assistent."); }
+                        @{ await Toggle(nameof(input.AutoClassify), input.AutoClassify, d.AutoClassify, "Neue Dokumente automatisch analysieren", "Dokumenttyp, Absender, Datum, Beträge, Tags und Steuerrelevanz vorschlagen."); }
+                        @{ await Toggle(nameof(input.AutoEmbed), input.AutoEmbed, d.AutoEmbed, "Embeddings automatisch erzeugen", "Grundlage für die semantische Suche und den Assistenten."); }
+                        @{ await Toggle(nameof(input.UseImagesForPoorText), input.UseImagesForPoorText, d.UseImagesForPoorText, "Seitenbilder bei schwacher Texterkennung nutzen", "Multimodale Modelle erhalten zusätzlich das Seitenbild."); }
+                        @{ await Toggle(nameof(input.VisionTranscription), input.VisionTranscription, d.VisionTranscription, "Schwer lesbare Seiten per Bildmodell abschreiben", "Rechenintensiv – sinnvoll für Handschrift und schlechte Scans."); }
+                    </div>
+                    <div>
+                        @{ await Number(nameof(input.ReviewThresholdPercent), input.ReviewThresholdPercent, d.ReviewThresholdPercent, "Prüfschwelle", "%", "Unterhalb dieser KI-Sicherheit landet ein Dokument im Posteingang zur Prüfung.", 0, 100); }
+                        @{ await Number(nameof(input.MaxInputChars), input.MaxInputChars, d.MaxInputChars, "Max. Textlänge für die Analyse", "Zeichen", "Längere Dokumente werden gekürzt (Anfang und Ende bleiben erhalten).", 2000, 400000); }
+                        @{ await Number(nameof(input.MaxVisionPages), input.MaxVisionPages, d.MaxVisionPages, "Max. Seitenbilder je Dokument", "Seiten", null, SettingLimits.MaxVisionPagesMin, SettingLimits.MaxVisionPagesMax); }
+                        @{ await Number(nameof(input.AssistantMaxSources), input.AssistantMaxSources, d.AssistantMaxSources, "Quellen je Assistent-Antwort", "Abschnitte", "Mehr Quellen = vollständigere, aber langsamere Antworten.", SettingLimits.AssistantSourcesMin, SettingLimits.AssistantSourcesMax); }
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="sec-ollama">
+            <div class="card-header">
+                <h2 class="card-title" id="sec-ollama"><i class="fa-solid fa-server mr-1.5 text-brand-600"></i>Ollama-Verbindung</h2>
+                @if (Model.Ollama?.Available == true) { <span class="badge badge-green"><i class="fa-solid fa-circle-check"></i>verbunden · v@(Model.Ollama.Version)</span> }
+                else { <span class="badge badge-red"><i class="fa-solid fa-plug-circle-xmark"></i>nicht erreichbar</span> }
+            </div>
+            <div class="card-body">
+                <div class="py-2.5">
+                    <label for="in-OllamaUrl" class="label">Adresse des Ollama-Servers</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input type="url" class="input max-w-md flex-1" id="in-OllamaUrl" name="Input.OllamaUrl" value="@input.OllamaUrl" required spellcheck="false" autocomplete="off" data-ollama-url />
+                        <button type="button" class="btn btn-secondary" data-ollama-test><i class="fa-solid fa-plug"></i>Verbindung testen</button>
+                        <span class="text-sm" data-ollama-result role="status"></span>
+                    </div>
+                    @if (ErrorFor(nameof(input.OllamaUrl)) is { } urlError) { <p class="field-error">@urlError</p> }
+                    <p class="hint">Im Docker-Betrieb läuft Ollama meist auf dem Host: <code>http://host.docker.internal:11434</code>. Ein Ollama-Container im selben Compose-Projekt ist unter <code>http://ollama:11434</code> erreichbar. <span class="opacity-70">(Standard: @d.OllamaUrl)</span></p>
+                </div>
+                <div class="grid gap-x-8 md:grid-cols-2">
+                    <div>
+                        @{ await Number(nameof(input.MaxConcurrentRequests), input.MaxConcurrentRequests, d.MaxConcurrentRequests, "Gleichzeitige Anfragen", null, "Mehr als 1 nur bei ausreichend VRAM bzw. OLLAMA_NUM_PARALLEL.", 1, 8); }
+                        @{ await Number(nameof(input.RequestTimeoutSeconds), input.RequestTimeoutSeconds, d.RequestTimeoutSeconds, "Zeitlimit je Anfrage", "Sekunden", null, 30, 7200); }
+                        <div class="py-2.5">
+                            <label for="in-KeepAlive" class="label">Modell im Speicher halten @if (input.KeepAlive != d.KeepAlive) { <span class="badge badge-blue ml-1 align-middle">geändert</span> }</label>
+                            <input type="text" class="input max-w-40" id="in-KeepAlive" name="Input.KeepAlive" value="@input.KeepAlive" required spellcheck="false" />
+                            @if (ErrorFor(nameof(input.KeepAlive)) is { } kaError) { <p class="field-error">@kaError</p> }
+                            <p class="hint">z. B. 5m, 1h; 0 = nach jeder Anfrage entladen (spart VRAM); -1 = dauerhaft. <span class="opacity-70">(Standard: @d.KeepAlive)</span></p>
+                        </div>
+                    </div>
+                    <div>
+                        @{ await Number(nameof(input.ContextWindow), input.ContextWindow, d.ContextWindow, "Kontextfenster", "Token", "Größere Fenster erfassen mehr Text, benötigen aber mehr (V)RAM.", 2048, 262144); }
+                        @{ await Number(nameof(input.MaxContextWindow), input.MaxContextWindow, d.MaxContextWindow, "Maximales Kontextfenster", "Token", "Obergrenze, falls ein Dokument nicht ins Standardfenster passt.", 2048, 262144); }
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="sec-ocr">
+            <div class="card-header"><h2 class="card-title" id="sec-ocr"><i class="fa-solid fa-eye mr-1.5 text-brand-600"></i>Texterkennung (OCR)</h2></div>
+            <div class="card-body grid gap-x-8 md:grid-cols-2">
+                <div>
+                    @{ await Toggle(nameof(input.OcrEnabled), input.OcrEnabled, d.OcrEnabled, "OCR aktiv", "Gescannte PDFs und Bilder durchsuchbar machen (OCRmyPDF/Tesseract)."); }
+                    <div class="py-2.5">
+                        <label for="in-OcrMode" class="label">Wann OCR ausführen? @if (input.OcrMode != d.OcrMode) { <span class="badge badge-blue ml-1 align-middle">geändert</span> }</label>
+                        <select id="in-OcrMode" name="Input.OcrMode" class="select max-w-xs">
+                            <option value="Auto" selected="@(input.OcrMode == OcrMode.Auto)">Automatisch – nur Seiten ohne brauchbaren Text</option>
+                            <option value="Always" selected="@(input.OcrMode == OcrMode.Always)">Immer – vorhandenen Text neu erkennen</option>
+                            <option value="Never" selected="@(input.OcrMode == OcrMode.Never)">Nie – nur vorhandene Textebenen nutzen</option>
+                        </select>
+                        <p class="hint">@Model.DefaultHint(d.OcrMode)</p>
+                    </div>
+                    <div class="py-2.5">
+                        <label for="in-OcrLanguages" class="label">Sprachen @if (input.OcrLanguages != d.OcrLanguages) { <span class="badge badge-blue ml-1 align-middle">geändert</span> }</label>
+                        <input type="text" class="input max-w-xs" id="in-OcrLanguages" name="Input.OcrLanguages" value="@input.OcrLanguages" required spellcheck="false" data-ocr-languages />
+                        @if (ErrorFor(nameof(input.OcrLanguages)) is { } langError) { <p class="field-error">@langError</p> }
+                        @if (Model.InstalledLanguages.Count > 0)
+                        {
+                            <div class="mt-2 flex flex-wrap gap-1" aria-label="Im Worker installierte Sprachen">
+                                @foreach (var language in Model.InstalledLanguages)
+                                {
+                                    <button type="button" class="badge badge-gray cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700" data-ocr-language="@language" title="Hinzufügen/entfernen">@language</button>
+                                }
+                            </div>
+                            <p class="hint">Im Worker installiert – zum Hinzufügen oder Entfernen anklicken. Reihenfolge = Priorität. <span class="opacity-70">(Standard: @d.OcrLanguages)</span></p>
+                        }
+                        else
+                        {
+                            <p class="hint">Tesseract-Kürzel mit + verbinden (deu, eng, fra …). Installierte Sprachen werden angezeigt, sobald der Worker läuft. <span class="opacity-70">(Standard: @d.OcrLanguages)</span></p>
+                        }
+                    </div>
+                    @{ await Toggle(nameof(input.Deskew), input.Deskew, d.Deskew, "Schräglage korrigieren", "Begradigt schief gescannte Seiten in der OCR-Ausgabe."); }
+                    @{ await Toggle(nameof(input.RotatePages), input.RotatePages, d.RotatePages, "Seiten automatisch drehen", "Erkennt auf dem Kopf stehende oder gedrehte Seiten."); }
+                </div>
+                <div>
+                    @{ await Number(nameof(input.ThreadsPerJob), input.ThreadsPerJob, d.ThreadsPerJob, "Threads je OCR-Vorgang", null, "0 = automatisch (CPU-Kerne ÷ parallele OCR-Jobs).", 0, 64); }
+                    @{ await Number(nameof(input.OcrTimeoutSeconds), input.OcrTimeoutSeconds, d.OcrTimeoutSeconds, "Zeitlimit je Dokument", "Sekunden", null, 60, 14400); }
+                    @{ await Number(nameof(input.PageTimeoutSeconds), input.PageTimeoutSeconds, d.PageTimeoutSeconds, "Zeitlimit je Seite", "Sekunden", null, 10, 3600); }
+                    @{ await Number(nameof(input.SkipBigMegapixels), input.SkipBigMegapixels, d.SkipBigMegapixels, "Seiten überspringen ab", "Megapixel", "Schützt vor extrem großen Scans (z. B. Pläne).", 10, 2000); }
+                </div>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="sec-processing">
+            <div class="card-header">
+                <h2 class="card-title" id="sec-processing"><i class="fa-solid fa-gears mr-1.5 text-brand-600"></i>Verarbeitung &amp; Import</h2>
+                @if (Model.Paused) { <a href="/Processing" class="badge badge-yellow"><i class="fa-solid fa-circle-pause"></i>pausiert</a> }
+            </div>
+            <div class="card-body grid gap-x-8 md:grid-cols-2">
+                <div>
+                    @{ await Number(nameof(input.IoConcurrency), input.IoConcurrency, d.IoConcurrency, "Parallele Import-/Datei-Jobs", null, "Scannen, Hashen, Vorschaubilder.", 1, SettingLimits.LaneConcurrencyMax); }
+                    @{ await Number(nameof(input.OcrConcurrency), input.OcrConcurrency, d.OcrConcurrency, "Parallele OCR-Jobs", null, "Jeder OCR-Job nutzt mehrere CPU-Kerne.", 1, SettingLimits.LaneConcurrencyMax); }
+                    @{ await Number(nameof(input.AiConcurrency), input.AiConcurrency, d.AiConcurrency, "Parallele KI-Jobs", null, "Bei einer GPU meist 1 – Ollama arbeitet Anfragen ohnehin nacheinander ab.", 1, SettingLimits.AiConcurrencyMax); }
+                    @{ await Number(nameof(input.MaxFileSizeMb), input.MaxFileSizeMb, d.MaxFileSizeMb, "Maximale Dateigröße", "MB", null, 1, 4096); }
+                </div>
+                <div>
+                    @{ await Number(nameof(input.DefaultScanIntervalMinutes), input.DefaultScanIntervalMinutes, d.DefaultScanIntervalMinutes, "Standard-Scanintervall neuer Quellen", "Minuten", "Zusätzlich zur Live-Überwachung; 0 = nur Überwachung und manuelle Scans.", 0, 10080); }
+                    @{ await Number(nameof(input.FileStabilitySeconds), input.FileStabilitySeconds, d.FileStabilitySeconds, "Wartezeit für neue Dateien", "Sekunden", "Erst importieren, wenn die Datei so lange unverändert ist (Kopiervorgänge).", 1, 600); }
+                    @{ await Toggle(nameof(input.GenerateThumbnails), input.GenerateThumbnails, d.GenerateThumbnails, "Vorschaubilder erzeugen"); }
+                    @{ await Toggle(nameof(input.ConvertOfficeToPdf), input.ConvertOfficeToPdf, d.ConvertOfficeToPdf, "Office-Dokumente für die Vorschau in PDF umwandeln", "Benötigt LibreOffice im Worker."); }
+                </div>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="sec-search">
+            <div class="card-header"><h2 class="card-title" id="sec-search"><i class="fa-solid fa-magnifying-glass mr-1.5 text-brand-600"></i>Suche</h2></div>
+            <div class="card-body grid gap-x-8 md:grid-cols-2">
+                <div>
+                    @{ await Toggle(nameof(input.SemanticEnabled), input.SemanticEnabled, d.SemanticEnabled, "Semantische Suche", "Findet Dokumente auch über die Bedeutung (Embeddings), nicht nur über Wörter."); }
+                    @{ await Toggle(nameof(input.FuzzyEnabled), input.FuzzyEnabled, d.FuzzyEnabled, "Fehlertolerante Suche", "Ergänzt ähnliche Schreibweisen (Tippfehler, OCR-Fehler)."); }
+                    @{ await Number(nameof(input.FuzzyThresholdPercent), input.FuzzyThresholdPercent, d.FuzzyThresholdPercent, "Ähnlichkeitsschwelle Fehlertoleranz", "%", "Höher = strenger.", 10, 90); }
+                    @{ await Number(nameof(input.PageSize), input.PageSize, d.PageSize, "Treffer je Seite", null, null, 10, 100); }
+                </div>
+                <div>
+                    @{ await Number(nameof(input.ChunkSize), input.ChunkSize, d.ChunkSize, "Abschnittsgröße", "Zeichen", "Textabschnitte für semantische Suche und Assistent.", SettingLimits.ChunkSizeMin, SettingLimits.ChunkSizeMax); }
+                    @{ await Number(nameof(input.ChunkOverlap), input.ChunkOverlap, d.ChunkOverlap, "Überlappung", "Zeichen", "Höchstens die halbe Abschnittsgröße. Änderungen an Größe oder Überlappung werden im Hintergrund für alle Dokumente nachgezogen.", 0, SettingLimits.ChunkOverlapMax); }
+                    @{ await Number(nameof(input.SemanticMinSimilarityPercent), input.SemanticMinSimilarityPercent, d.SemanticMinSimilarityPercent, "Mindestähnlichkeit semantischer Treffer", "%", "Modellabhängig; für bge-m3 sind ca. 40 % sinnvoll. Höher = weniger, aber sicherere Bedeutungstreffer.", 0, 100); }
+                    @{ await Number(nameof(input.SemanticTimeoutSeconds), input.SemanticTimeoutSeconds, d.SemanticTimeoutSeconds, "Wartezeit auf semantische Suche", "Sekunden", "Dauert die Bedeutungssuche länger, erscheinen nur die Treffer aus Volltext, Kennungen und Fehlertoleranz.", SettingLimits.SemanticTimeoutMin, SettingLimits.SemanticTimeoutMax); }
+                </div>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="sec-retention">
+            <div class="card-header"><h2 class="card-title" id="sec-retention"><i class="fa-solid fa-box-archive mr-1.5 text-brand-600"></i>Aufbewahrung von Protokollen</h2></div>
+            <div class="card-body grid gap-x-8 md:grid-cols-3">
+                @{ await Number(nameof(input.ProcessingEventsDays), input.ProcessingEventsDays, d.ProcessingEventsDays, "Verarbeitungsprotokoll", "Tage", null, 1, 3650); }
+                @{ await Number(nameof(input.FinishedJobsDays), input.FinishedJobsDays, d.FinishedJobsDays, "Abgeschlossene Jobs", "Tage", null, 1, 3650); }
+                @{ await Number(nameof(input.AuditEventsDays), input.AuditEventsDays, d.AuditEventsDays, "Änderungsprotokoll (Audit)", "Tage", null, 30, 36500); }
+            </div>
+        </section>
+
+        <div class="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-2 rounded-xl bg-white/90 px-4 py-3 shadow-lg ring-1 ring-slate-200 backdrop-blur dark:bg-slate-900/90 dark:ring-slate-800">
+            <span class="muted mr-auto text-sm" data-dirty-hint hidden><i class="fa-solid fa-pen mr-1"></i>Ungespeicherte Änderungen</span>
+            <a href="/Settings" class="btn btn-ghost">Verwerfen</a>
+            <button type="submit" class="btn btn-primary" data-busy-label="Speichere …"><i class="fa-solid fa-floppy-disk"></i>Speichern</button>
+        </div>
+    </form>
+
+    <form method="post" asp-page-handler="Reset" class="text-right">
+        <button type="submit" class="btn btn-ghost btn-sm" data-confirm="Alle Einstellungen dieser Seite auf die Standardwerte zurücksetzen? Modellwahl, Quellen und Benutzer bleiben unverändert."><i class="fa-solid fa-rotate-left"></i>Auf Standardwerte zurücksetzen</button>
+    </form>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/settings.js" asp-append-version="true"></script>
+}

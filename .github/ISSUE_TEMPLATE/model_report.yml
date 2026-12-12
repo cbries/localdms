@@ -1,0 +1,23 @@
+name: AI model compatibility report
+description: Report a tested Ollama or embedding model
+labels: ["ai-model"]
+body:
+  - type: textarea
+    id: model
+    attributes:
+      label: Model and tag
+      placeholder: Name, tag, quantization, digest if known
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: Task
+      description: Classification, extraction, embedding, or assistance
+    validations:
+      required: true
+  - type: textarea
+    id: quality
+    attributes:
+      label: Observed quality
+      description: Use synthetic documents and report neither private source text nor personal data.

@@ -1,0 +1,185 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Start";
+    var s = Model.Stats;
+    var processing = s.Pending + s.Processing;
+    var name = User.DisplayName();
+    var hour = DateTime.Now.Hour;
+    var greeting = hour < 11 ? "Guten Morgen" : hour < 18 ? "Guten Tag" : "Guten Abend";
+}
+<div class="space-y-6">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-semibold">@greeting, @name</h1>
+            <p class="muted text-sm">@Ui.Number(s.Total) Dokumente im Archiv@(processing > 0 ? $" · {Ui.Number(processing)} in Verarbeitung" : "")</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            @if (Model.Inbox > 0)
+            {
+                <a href="/Inbox" class="btn btn-primary"><i class="fa-solid fa-list-check"></i>@Model.Inbox Dokument(e) prüfen</a>
+            }
+            <a href="/Assistant" class="btn btn-secondary"><i class="fa-solid fa-comments"></i>Assistent fragen</a>
+        </div>
+    </div>
+
+    <form action="/Documents" method="get" class="card" role="search">
+        <div class="card-body flex flex-col gap-3 sm:flex-row">
+            <div class="relative flex-1">
+                <i class="fa-solid fa-magnifying-glass pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-slate-400"></i>
+                <input name="q" type="search" class="input h-12 pl-11 text-base" placeholder="Wonach suchen Sie? z. B. „Handwerkerrechnung 2024“, „IBAN DE12…“, „Kündigung Fitnessstudio“" aria-label="Suche" />
+            </div>
+            <button class="btn btn-primary h-12 px-6" type="submit">Suchen</button>
+        </div>
+        <div class="flex flex-wrap gap-2 px-5 pb-4 text-xs">
+            <span class="muted">Tipps:</span>
+            <a class="badge badge-gray" href="/Documents?q=jahr:@Model.CurrentYear">jahr:@Model.CurrentYear</a>
+            <a class="badge badge-gray" href="/Documents?tax=1">Steuerrelevant</a>
+            <a class="badge badge-gray" href="/Documents?q=%22Kündigung%22">"exakte Phrase"</a>
+            <a class="badge badge-gray" href="/Documents?sort=ImportedDesc">Zuletzt importiert</a>
+        </div>
+    </form>
+
+    @if (!Model.Summary.WorkerOnline)
+    {
+        <div class="alert alert-warning"><i class="fa-solid fa-plug-circle-xmark mt-0.5"></i><div><strong>Der Verarbeitungsdienst ist nicht aktiv.</strong> Neue Dokumente werden gespeichert, aber erst verarbeitet, wenn der Worker läuft. <a class="underline" href="/Processing">Details</a></div></div>
+    }
+    @if (Model.Ai.Enabled && Model.Ai.Problem is not null)
+    {
+        <div class="alert alert-info"><i class="fa-solid fa-robot mt-0.5"></i><div><strong>KI eingeschränkt:</strong> @Model.Ai.Problem @if (User.IsAdmin()) { <a class="underline" href="/Settings/Models">Modelle verwalten</a> }</div></div>
+    }
+    else if (Model.Ai.Enabled && Model.Ai.EmbeddingProblem is not null)
+    {
+        <div class="alert alert-info"><i class="fa-solid fa-wand-magic-sparkles mt-0.5"></i><div><strong>Semantische Suche inaktiv:</strong> @Model.Ai.EmbeddingProblem @if (User.IsAdmin()) { <a class="underline" href="/Settings/Models">Embedding-Modell einrichten</a> }</div></div>
+    }
+
+    <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <a href="/Documents" class="card flex flex-col gap-1 p-4 transition hover:ring-2 hover:ring-brand-400">
+            <span class="muted text-sm"><i class="fa-solid fa-folder-open mr-1"></i>Dokumente</span>
+            <span class="text-3xl font-semibold">@Ui.Number(s.Total)</span>
+            <span class="hint">@Ui.Number(s.Searchable + s.Completed) durchsuchbar</span>
+        </a>
+        <a href="/Inbox" class="card flex flex-col gap-1 p-4 transition hover:ring-2 hover:ring-brand-400">
+            <span class="muted text-sm"><i class="fa-solid fa-inbox mr-1"></i>Zu prüfen</span>
+            <span class="text-3xl font-semibold">@Ui.Number(Model.Inbox)</span>
+            <span class="hint">@Ui.Number(s.NeedsReview) mit Prüfhinweis</span>
+        </a>
+        <a href="/Processing" class="card flex flex-col gap-1 p-4 transition hover:ring-2 hover:ring-brand-400">
+            <span class="muted text-sm"><i class="fa-solid fa-gears mr-1"></i>In Verarbeitung</span>
+            <span class="text-3xl font-semibold" data-live="pending-count">@Ui.Number(processing)</span>
+            <span class="hint">@(s.Failed > 0 ? $"{Ui.Number(s.Failed)} fehlgeschlagen" : "keine Fehler")</span>
+        </a>
+        <a href="/Reports" class="card flex flex-col gap-1 p-4 transition hover:ring-2 hover:ring-brand-400">
+            <span class="muted text-sm"><i class="fa-solid fa-landmark mr-1"></i>Steuer @Model.CurrentYear</span>
+            <span class="text-3xl font-semibold">@Ui.Number(Model.TaxOpen)</span>
+            <span class="hint">möglicherweise steuerrelevant, unbestätigt</span>
+        </a>
+    </div>
+
+    @if (s.Total == 0)
+    {
+        <div class="card">
+            <div class="card-body grid gap-6 md:grid-cols-3">
+                <div>
+                    <i class="fa-solid fa-cloud-arrow-up text-2xl text-brand-600"></i>
+                    <h3 class="mt-2 font-semibold">Dokumente hochladen</h3>
+                    <p class="muted text-sm">Ziehen Sie Dateien einfach auf dieses Fenster oder nutzen Sie die Schaltfläche „Hochladen“.</p>
+                </div>
+                <div>
+                    <i class="fa-solid fa-folder-tree text-2xl text-brand-600"></i>
+                    <h3 class="mt-2 font-semibold">Ordner einbinden</h3>
+                    <p class="muted text-sm">Bestehende Archive werden nur gelesen und automatisch aktuell gehalten. @if (User.IsAdmin()) { <a class="underline" href="/Settings/Sources">Quellen verwalten</a> }</p>
+                </div>
+                <div>
+                    <i class="fa-solid fa-inbox text-2xl text-brand-600"></i>
+                    <h3 class="mt-2 font-semibold">Eingangsordner nutzen</h3>
+                    <p class="muted text-sm">Scanner oder Mailprogramm können Dateien direkt in den Eingangsordner legen – sie werden automatisch übernommen.</p>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="grid gap-6 lg:grid-cols-3">
+        <section class="card lg:col-span-2">
+            <div class="card-header">
+                <h2 class="card-title">Zuletzt hinzugefügt</h2>
+                <a href="/Documents?sort=ImportedDesc" class="btn btn-ghost btn-sm">Alle anzeigen</a>
+            </div>
+            @if (Model.Recent.Count == 0)
+            {
+                <p class="card-body muted text-sm">Noch keine Dokumente.</p>
+            }
+            else
+            {
+                <ul class="divide-y divide-slate-100 dark:divide-slate-800">
+                    @foreach (var d in Model.Recent)
+                    {
+                        <li>
+                            <a href="/Documents/@d.Id" class="flex items-center gap-3 px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                <span class="flex size-9 shrink-0 items-center justify-center rounded-lg" style="background-color:@(Ui.Color(d.TypeColor))1f;color:@Ui.Color(d.TypeColor)"><i class="fa-solid @Ui.Icon(d.TypeIcon)"></i></span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate font-medium">@d.Title</span>
+                                    <span class="muted block truncate text-xs">@(d.Correspondent ?? d.FileName)@(d.Date is null ? "" : " · " + Ui.Date(d.Date))</span>
+                                </span>
+                                @if (d.Status is DocumentStatus.Pending or DocumentStatus.Processing or DocumentStatus.Failed) { @Markup.Badge(Ui.Status(d.Status)) }
+                                else if (d.Review != ReviewStatus.Reviewed) { @Markup.Badge(Ui.Review(d.Review)) }
+                                <span class="muted hidden text-xs sm:block" title="@Ui.DateTime(d.At)">@Ui.Relative(d.At)</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        <div class="space-y-6">
+            <section class="card">
+                <div class="card-header"><h2 class="card-title">Gespeicherte Suchen</h2></div>
+                <div class="card-body">
+                    @if (Model.Searches.Count == 0)
+                    {
+                        <p class="muted text-sm">Speichern Sie häufige Suchen in der Dokumentliste über <i class="fa-regular fa-bookmark"></i> und wählen Sie „Auf der Startseite anzeigen“ – sie erscheinen dann hier.</p>
+                    }
+                    else
+                    {
+                        <div class="flex flex-wrap gap-2">
+                            @foreach (var search in Model.Searches)
+                            {
+                                <span class="badge badge-blue text-sm" data-saved-search="@search.Id"><a href="@IndexModel.SearchUrl(search)" class="inline-flex items-center gap-1 hover:underline"><i class="fa-solid fa-bookmark"></i>@search.Name</a><button type="button" class="ml-0.5 cursor-pointer opacity-60 hover:opacity-100" data-delete-search="@search.Id" data-name="@search.Name" title="Gespeicherte Suche löschen" aria-label="Gespeicherte Suche @search.Name löschen"><i class="fa-solid fa-xmark text-[10px]"></i></button></span>
+                            }
+                        </div>
+                    }
+                </div>
+            </section>
+
+            @if (Model.Viewed.Count > 0)
+            {
+                <section class="card">
+                    <div class="card-header"><h2 class="card-title">Zuletzt angesehen</h2></div>
+                    <ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+                        @foreach (var d in Model.Viewed)
+                        {
+                            <li><a class="flex items-center gap-2 px-5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/50" href="/Documents/@d.Id"><i class="fa-solid @Ui.Icon(d.TypeIcon) w-4 text-center" style="color:@Ui.Color(d.TypeColor)"></i><span class="truncate">@d.Title</span></a></li>
+                        }
+                    </ul>
+                </section>
+            }
+
+            @if (Model.Categories.Count > 0)
+            {
+                <section class="card">
+                    <div class="card-header"><h2 class="card-title">Kategorien</h2></div>
+                    <div class="card-body space-y-2">
+                        @{ var max = Math.Max(1, Model.Categories.Max(c => c.Count)); }
+                        @foreach (var c in Model.Categories)
+                        {
+                            <a href="/Documents?category=@c.Key" class="block text-sm hover:underline">
+                                <span class="flex justify-between"><span><i class="fa-solid @Ui.Icon(c.Icon, "fa-folder") mr-1" style="color:@Ui.Color(c.Color)"></i>@c.Name</span><span class="muted">@c.Count</span></span>
+                                <span class="progress mt-1"><span style="width:@(Math.Round(100.0 * c.Count / max))%;background-color:@Ui.Color(c.Color)"></span></span>
+                            </a>
+                        }
+                    </div>
+                </section>
+            }
+        </div>
+    </div>
+</div>

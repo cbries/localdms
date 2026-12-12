@@ -1,0 +1,379 @@
+@page
+@model Dms.Web.Pages.Documents.IndexModel
+@{
+    ViewData["Title"] = Model.Trash ? "Papierkorb" : string.IsNullOrEmpty(Model.Query) ? "Dokumente" : $"Suche: {Model.Query}";
+    var r = HttpContext.Request;
+    var res = Model.Result;
+    var editor = User.IsEditor();
+    var admin = User.IsAdmin();
+}
+@functions {
+    private static string ModeLabel(string kind) => kind switch
+    {
+        "Volltext" => "badge-blue",
+        "Titel/Metadaten" => "badge-purple",
+        "Kennung" => "badge-green",
+        "Bedeutung" => "badge-yellow",
+        _ => "badge-gray",
+    };
+}
+
+@if (Model.Trash)
+{
+    <div class="space-y-4" data-documents data-trash="true">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h1 class="text-2xl font-semibold"><i class="fa-solid fa-trash-can mr-2 text-slate-400"></i>Papierkorb</h1>
+                <p class="muted text-sm">@Model.TrashTotal Dokument(e). Dokumente im Papierkorb erscheinen nicht in der Suche. Originale in eingebundenen Ordnern werden nie gelöscht.</p>
+            </div>
+            <a href="/Documents" class="btn btn-secondary"><i class="fa-solid fa-arrow-left"></i>Zurück zu den Dokumenten</a>
+        </div>
+        @if (editor && Model.TrashTotal > 0)
+        {
+            <div class="card hidden" data-bulkbar>
+                <div class="card-body flex flex-wrap items-center gap-2 py-3">
+                    <span class="text-sm font-medium"><span data-selected-count>0</span> ausgewählt</span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bulk="restore"><i class="fa-solid fa-rotate-left"></i>Wiederherstellen</button>
+                    @if (admin)
+                    {
+                        <button type="button" class="btn btn-danger btn-sm" data-bulk="purge" data-confirm="Die ausgewählten Dokumente werden endgültig gelöscht (inkl. OCR-Daten und verwalteter Kopien). Dateien in eingebundenen Ordnern bleiben unberührt. Fortfahren?"><i class="fa-solid fa-trash"></i>Endgültig löschen</button>
+                    }
+                </div>
+            </div>
+        }
+        <div class="card overflow-x-auto">
+            <table class="table">
+                <thead>
+                <tr>
+                    @if (editor) { <th class="w-8"><input type="checkbox" class="checkbox" data-select-all aria-label="Alle auswählen" /></th> }
+                    <th>Dokument</th><th>Datum</th><th>Größe</th><th>Gelöscht</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var d in Model.TrashItems)
+                {
+                    <tr>
+                        @if (editor) { <td><input type="checkbox" class="checkbox" data-select value="@d.Id" aria-label="Auswählen" /></td> }
+                        <td><a class="font-medium hover:underline" href="/Documents/@d.Id"><i class="fa-solid @Ui.Icon(d.TypeIcon) mr-2" style="color:@Ui.Color(d.TypeColor)"></i>@d.Title</a><div class="muted text-xs">@d.FileName</div></td>
+                        <td>@Ui.Date(d.Date)</td>
+                        <td>@Ui.Size(d.Size)</td>
+                        <td title="@Ui.DateTime(d.DeletedAt)">@Ui.Relative(d.DeletedAt)</td>
+                    </tr>
+                }
+                @if (Model.TrashItems.Count == 0)
+                {
+                    <tr><td colspan="5" class="muted py-10 text-center">Der Papierkorb ist leer.</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        @{ var trashPages = Math.Max(1, (Model.TrashTotal + Dms.Web.Pages.Documents.IndexModel.TrashPageSize - 1) / Dms.Web.Pages.Documents.IndexModel.TrashPageSize); }
+        @if (trashPages > 1)
+        {
+            <nav class="flex justify-center gap-2" aria-label="Seiten">
+                @if (Model.TrashPage > 1) { <a class="btn btn-secondary btn-sm" href="@Markup.With(r, ("page", (Model.TrashPage - 1).ToString()))">Zurück</a> }
+                <span class="muted self-center text-sm">Seite @Model.TrashPage von @trashPages</span>
+                @if (Model.TrashPage < trashPages) { <a class="btn btn-secondary btn-sm" href="@Markup.With(r, ("page", (Model.TrashPage + 1).ToString()))">Weiter</a> }
+            </nav>
+        }
+    </div>
+}
+else
+{
+<div data-documents>
+    <form method="get" class="mb-4 flex flex-wrap items-center gap-2" role="search" id="search-form">
+        @foreach (var key in r.Query.Keys.Where(k => k is not ("q" or "mode" or "sort" or "page")))
+        {
+            foreach (var value in r.Query[key]) { <input type="hidden" name="@key" value="@value" /> }
+        }
+        <div class="relative min-w-64 flex-1">
+            <i class="fa-solid fa-magnifying-glass pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400"></i>
+            <input name="q" type="search" value="@Model.Query" class="input pl-9" placeholder="Suchbegriffe, &quot;Phrase&quot;, -ausschließen, jahr:2024, typ:rechnung …" aria-label="Suchbegriffe" />
+        </div>
+        <select name="mode" class="select w-auto" aria-label="Suchmodus" data-autosubmit>
+            <option value="" selected="@(Model.Search.Mode == Dms.Infrastructure.Search.SearchMode.Auto)">Intelligent</option>
+            <option value="Exact" selected="@(Model.Search.Mode == Dms.Infrastructure.Search.SearchMode.Exact)">Exakt</option>
+            <option value="Semantic" selected="@(Model.Search.Mode == Dms.Infrastructure.Search.SearchMode.Semantic)">Nach Bedeutung</option>
+        </select>
+        <select name="sort" class="select w-auto" aria-label="Sortierung" data-autosubmit>
+            <option value="" selected="@(Model.SortValue == "")">@(string.IsNullOrEmpty(Model.Query) ? "Neueste zuerst" : "Relevanz")</option>
+            <option value="DateDesc" selected="@(Model.SortValue == "DateDesc")">Dokumentdatum ↓</option>
+            <option value="DateAsc" selected="@(Model.SortValue == "DateAsc")">Dokumentdatum ↑</option>
+            <option value="ImportedDesc" selected="@(Model.SortValue == "ImportedDesc")">Zuletzt importiert</option>
+            <option value="TitleAsc" selected="@(Model.SortValue == "TitleAsc")">Titel A–Z</option>
+        </select>
+        <button type="submit" class="btn btn-primary">Suchen</button>
+        <div class="flex gap-1">
+            <button type="button" class="btn-icon" data-view-toggle="list" title="Listenansicht" aria-label="Listenansicht"><i class="fa-solid fa-list"></i></button>
+            <button type="button" class="btn-icon" data-view-toggle="grid" title="Kachelansicht" aria-label="Kachelansicht"><i class="fa-solid fa-table-cells-large"></i></button>
+            <button type="button" class="btn-icon" data-save-search title="Suche speichern" aria-label="Suche speichern"><i class="fa-regular fa-bookmark"></i></button>
+            @if (Model.SavedSearches.Count > 0)
+            {
+                <div class="relative" data-menu>
+                    <button type="button" class="btn-icon" data-menu-button aria-haspopup="true" aria-expanded="false" title="Gespeicherte Suchen" aria-label="Gespeicherte Suchen"><i class="fa-solid fa-bookmark"></i></button>
+                    <div class="card absolute right-0 z-20 mt-1 hidden max-h-96 w-72 overflow-y-auto py-1" data-menu-list role="menu">
+                        <div class="muted px-3 py-1.5 text-xs font-semibold uppercase">Gespeicherte Suchen</div>
+                        @foreach (var saved in Model.SavedSearches)
+                        {
+                            <div class="group flex items-center gap-1 px-1" data-saved-search="@saved.Id">
+                                <a href="@Dms.Web.Pages.IndexModel.SearchUrl(saved)" class="flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800" role="menuitem">
+                                    <i class="fa-@(saved.ShowOnDashboard ? "solid" : "regular") fa-bookmark text-brand-600" title="@(saved.ShowOnDashboard ? "Auch auf der Startseite sichtbar" : "Nur hier sichtbar")"></i><span class="truncate">@saved.Name</span>
+                                </a>
+                                <button type="button" class="btn-icon size-7 text-xs opacity-60 group-hover:opacity-100" data-delete-search="@saved.Id" data-name="@saved.Name" title="Löschen" aria-label="Gespeicherte Suche @saved.Name löschen"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+            <a class="btn-icon" href="/Documents?trash=1" title="Papierkorb" aria-label="Papierkorb"><i class="fa-solid fa-trash-can"></i></a>
+        </div>
+    </form>
+
+    <div class="grid gap-6 lg:grid-cols-[16rem_1fr]">
+        <!-- Facetten -->
+        <aside class="space-y-4" aria-label="Filter">
+            <details class="card lg:open" open>
+                <summary class="card-header cursor-pointer lg:cursor-default"><span class="card-title">Filter</span>@if (Model.HasActiveFilters) { <a href="/Documents@(string.IsNullOrEmpty(Model.Query) ? "" : "?q=" + Uri.EscapeDataString(Model.Query))" class="text-xs text-brand-600 hover:underline">zurücksetzen</a> }</summary>
+                <div class="card-body space-y-5 text-sm">
+                    @if (res is not null)
+                    {
+                        var facetGroups = new (string Title, string Param, IReadOnlyList<Dms.Infrastructure.Search.FacetValue> Values)[]
+                        {
+                            ("Dokumenttyp", "type", res.Facets.Types),
+                            ("Kategorie", "category", res.Facets.Categories),
+                            ("Jahr", "year", res.Facets.Years),
+                            ("Tags", "tag", res.Facets.Tags),
+                        };
+                        foreach (var group in facetGroups.Where(g => g.Values.Count > 0))
+                        {
+                            <div data-facet>
+                                <h3 class="mb-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase">@group.Title</h3>
+                                <ul class="space-y-0.5">
+                                    @foreach (var (value, index) in group.Values.Select((v, i) => (v, i)))
+                                    {
+                                        var active = group.Param == "year" ? Model.Search.Year?.ToString() == value.Key : Markup.Has(r, group.Param, value.Key);
+                                        var href = group.Param == "year" ? Markup.With(r, ("year", active ? null : value.Key), ("page", null)) : Markup.Toggle(r, group.Param, value.Key);
+                                        <li class="@(index >= 8 && !active ? "hidden" : "")" data-facet-extra="@(index >= 8 ? "true" : "false")">
+                                            <a href="@href" class="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 @(active ? "bg-brand-50 font-medium text-brand-700 dark:bg-brand-900/30 dark:text-brand-300" : "")">
+                                                <span class="truncate"><i class="fa-@(active ? "solid fa-square-check" : "regular fa-square") mr-1.5 text-xs"></i>@value.Label</span>
+                                                <span class="muted text-xs">@value.Count</span>
+                                            </a>
+                                        </li>
+                                    }
+                                </ul>
+                                @if (group.Values.Count > 8)
+                                {
+                                    <button type="button" class="mt-1 text-xs text-brand-600 hover:underline" data-facet-more>Mehr anzeigen (@(group.Values.Count - 8))</button>
+                                }
+                            </div>
+                        }
+                    }
+                    <form method="get" class="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+                        @foreach (var key in r.Query.Keys.Where(k => k is "q" or "mode" or "sort" or "type" or "category" or "tag" or "year"))
+                        {
+                            foreach (var value in r.Query[key]) { <input type="hidden" name="@key" value="@value" /> }
+                        }
+                        <h3 class="text-xs font-semibold tracking-wide text-slate-500 uppercase">Weitere Filter</h3>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="text-xs">Von<input type="date" name="from" value="@Model.Search.DateFrom?.ToString("yyyy-MM-dd")" class="input mt-0.5 px-2 py-1 text-xs" /></label>
+                            <label class="text-xs">Bis<input type="date" name="to" value="@Model.Search.DateTo?.ToString("yyyy-MM-dd")" class="input mt-0.5 px-2 py-1 text-xs" /></label>
+                        </div>
+                        <input type="text" name="correspondent" value="@Model.Search.Correspondent" class="input py-1 text-sm" placeholder="Absender enthält …" list="correspondent-list" data-correspondent-suggest />
+                        <datalist id="correspondent-list"></datalist>
+                        <select name="tax" class="select py-1 text-sm">
+                            <option value="">Steuer: alle</option>
+                            <option value="1" selected="@(Model.Search.TaxRelevant == true)">Steuerrelevant</option>
+                            <option value="0" selected="@(Model.Search.TaxRelevant == false)">Nicht steuerrelevant</option>
+                        </select>
+                        <select name="review" class="select py-1 text-sm">
+                            <option value="">Prüfstatus: alle</option>
+                            <option value="New" selected="@(Model.Search.Review == ReviewStatus.New)">Ungeprüft</option>
+                            <option value="NeedsReview" selected="@(Model.Search.Review == ReviewStatus.NeedsReview)">Prüfung nötig</option>
+                            <option value="Reviewed" selected="@(Model.Search.Review == ReviewStatus.Reviewed)">Geprüft</option>
+                        </select>
+                        <select name="status" class="select py-1 text-sm">
+                            <option value="">Verarbeitung: alle</option>
+                            @foreach (var st in Enum.GetValues<DocumentStatus>())
+                            {
+                                <option value="@st" selected="@(Model.Search.Status == st)">@Ui.Status(st).Label</option>
+                            }
+                        </select>
+                        <select name="format" class="select py-1 text-sm">
+                            <option value="">Format: alle</option>
+                            @foreach (var f in Enum.GetValues<FileFormat>().Where(f => f != FileFormat.Unknown))
+                            {
+                                <option value="@f" selected="@(Model.Search.Formats.Contains(f))">@Ui.FormatLabel(f)</option>
+                            }
+                        </select>
+                        @if (Model.Sources.Count > 1)
+                        {
+                            <select name="source" class="select py-1 text-sm">
+                                <option value="">Quelle: alle</option>
+                                @foreach (var s in Model.Sources)
+                                {
+                                    <option value="@s.Key" selected="@(Model.Search.SourceId?.ToString() == s.Key)">@s.Name</option>
+                                }
+                            </select>
+                        }
+                        <button type="submit" class="btn btn-secondary btn-sm w-full">Filter anwenden</button>
+                    </form>
+                </div>
+            </details>
+        </aside>
+
+        <section class="min-w-0 space-y-4">
+            @if (Model.Error is not null)
+            {
+                <div class="alert alert-error"><i class="fa-solid fa-triangle-exclamation mt-0.5"></i><div>@Model.Error</div></div>
+            }
+            @if (res is not null)
+            {
+                <div class="flex flex-wrap items-center gap-2 text-sm">
+                    <span class="font-medium">@Ui.Number(res.Total) @(res.Total == 1 ? "Dokument" : "Dokumente")</span>
+                    <span class="muted">(@res.ElapsedMs ms@(res.SemanticUsed ? " · inkl. Bedeutungssuche" : ""))</span>
+                    @foreach (var (label, url) in Model.ActiveFilters())
+                    {
+                        <a href="@url" class="badge badge-blue" title="Filter entfernen">@label<i class="fa-solid fa-xmark"></i></a>
+                    }
+                </div>
+                @if (res.DidYouMean is not null)
+                {
+                    <p class="text-sm">Meinten Sie: <a class="font-medium text-brand-600 hover:underline" href="@Markup.With(r, ("q", res.DidYouMean), ("page", null))">@res.DidYouMean</a>?</p>
+                }
+                @if (res.SemanticNotice is not null)
+                {
+                    <p class="hint"><i class="fa-solid fa-circle-info mr-1"></i>@res.SemanticNotice</p>
+                }
+
+                @if (editor && res.Hits.Count > 0)
+                {
+                    <div class="card sticky top-[4.5rem] z-10 hidden" data-bulkbar>
+                        <div class="card-body flex flex-wrap items-center gap-2 py-3">
+                            <span class="text-sm font-medium"><span data-selected-count>0</span> ausgewählt</span>
+                            <button type="button" class="btn btn-secondary btn-sm" data-bulk="review"><i class="fa-solid fa-check"></i>Als geprüft markieren</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-bulk="add-tag"><i class="fa-solid fa-tag"></i>Tag hinzufügen</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-ask-selection="@Dms.Web.Pages.AssistantModel.MaxScopeDocuments" title="Den Assistenten nur zu den ausgewählten Dokumenten befragen"><i class="fa-solid fa-comments"></i>Assistent fragen</button>
+                            <select class="select w-auto py-1 text-sm" data-bulk-edit="document_type" aria-label="Typ setzen">
+                                <option value="">Typ setzen …</option>
+                                @foreach (var t in Model.TypeOptions) { <option value="@t.Key">@t.Name</option> }
+                            </select>
+                            <select class="select w-auto py-1 text-sm" data-bulk-edit="category" aria-label="Kategorie setzen">
+                                <option value="">Kategorie setzen …</option>
+                                @foreach (var c in Model.CategoryOptions) { <option value="@c.Key">@c.Name</option> }
+                            </select>
+                            <select class="select w-auto py-1 text-sm" data-bulk-reprocess aria-label="Neu verarbeiten">
+                                <option value="">Neu verarbeiten …</option>
+                                <option value="Classify">KI-Auswertung</option>
+                                <option value="Ocr">OCR + Text</option>
+                                <option value="Embed">Semantik-Index</option>
+                                <option value="Thumbnail">Vorschaubild</option>
+                                <option value="Full">Alles</option>
+                            </select>
+                            <button type="button" class="btn btn-danger btn-sm" data-bulk="trash" data-confirm="Die ausgewählten Dokumente in den Papierkorb verschieben?"><i class="fa-solid fa-trash-can"></i>Papierkorb</button>
+                            <button type="button" class="btn btn-ghost btn-sm ml-auto" data-select-none>Auswahl aufheben</button>
+                        </div>
+                    </div>
+                }
+
+                @if (res.Hits.Count == 0)
+                {
+                    <div class="card"><div class="card-body py-12 text-center">
+                        <i class="fa-solid fa-magnifying-glass text-4xl text-slate-300"></i>
+                        <p class="mt-3 font-medium">Keine Dokumente gefunden.</p>
+                        <p class="muted text-sm">Versuchen Sie weniger oder andere Begriffe, entfernen Sie Filter oder wählen Sie den Suchmodus „Nach Bedeutung“.</p>
+                    </div></div>
+                }
+                else
+                {
+                    <!-- Listenansicht -->
+                    <div class="card divide-y divide-slate-100 dark:divide-slate-800" data-view="list">
+                        @if (editor)
+                        {
+                            <div class="flex items-center gap-3 px-4 py-2 text-xs"><label class="flex items-center gap-2"><input type="checkbox" class="checkbox" data-select-all /> Alle auf dieser Seite auswählen</label></div>
+                        }
+                        @foreach (var hit in res.Hits)
+                        {
+                            <article class="flex gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                @if (editor) { <input type="checkbox" class="checkbox mt-1" data-select value="@hit.Id" aria-label="Auswählen" /> }
+                                <span class="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-lg" style="background-color:@(Ui.Color(hit.TypeColor))1f;color:@Ui.Color(hit.TypeColor)"><i class="fa-solid @Ui.Icon(hit.TypeIcon, Ui.FormatIcon(hit.Format))"></i></span>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-baseline gap-x-2">
+                                        <a href="@Model.DetailsUrl(hit)" class="font-medium text-slate-900 hover:underline dark:text-white">@hit.Title</a>
+                                        @if (hit.AmountGross is not null) { <span class="text-sm font-medium text-slate-600 dark:text-slate-300">@Ui.Amount(hit.AmountGross, hit.Currency)</span> }
+                                    </div>
+                                    <div class="muted mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                                        <span><i class="fa-regular fa-calendar mr-1"></i>@Ui.Date(hit.DocumentDate)</span>
+                                        @if (hit.Correspondent is not null) { <span><i class="fa-regular fa-building mr-1"></i>@hit.Correspondent</span> }
+                                        @if (hit.TypeName is not null) { <span>@hit.TypeName</span> }
+                                        @if (hit.CategoryName is not null) { @Markup.Chip(hit.CategoryName, hit.CategoryColor) }
+                                        @foreach (var tag in hit.Tags.Take(5)) { @Markup.Chip(tag.Name, tag.Color, "fa-tag") }
+                                        <span class="truncate" title="@hit.FileName"><i class="fa-regular fa-file mr-1"></i>@Ui.Truncate(hit.FileName, 50)</span>
+                                    </div>
+                                    @foreach (var snippet in hit.Snippets.Take(2))
+                                    {
+                                        <p class="snippet mt-1.5">@if (snippet.Page is not null) { <a class="mr-1 font-medium text-brand-600 hover:underline" href="/Documents/@hit.Id?q=@Uri.EscapeDataString(Model.Query)&page=@snippet.Page">S. @snippet.Page</a> }@Html.Raw(snippet.Html)</p>
+                                    }
+                                    <div class="mt-1.5 flex flex-wrap gap-1">
+                                        @foreach (var kind in hit.MatchKinds) { <span class="badge @ModeLabel(kind)">@kind</span> }
+                                        @if (hit.MatchingPages > 1) { <span class="badge badge-gray">@hit.MatchingPages Seiten mit Treffern</span> }
+                                        @if (hit.Status is DocumentStatus.Pending or DocumentStatus.Processing or DocumentStatus.Failed) { @Markup.Badge(Ui.Status(hit.Status)) }
+                                        @if (hit.ReviewStatus == ReviewStatus.NeedsReview) { @Markup.Badge(Ui.Review(hit.ReviewStatus)) }
+                                        @if (hit.TaxRelevance is TaxRelevance.Potential or TaxRelevance.Confirmed) { @Markup.Badge(Ui.Tax(hit.TaxRelevance)) }
+                                    </div>
+                                </div>
+                            </article>
+                        }
+                    </div>
+
+                    <!-- Kachelansicht -->
+                    <div class="grid hidden grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4" data-view="grid">
+                        @foreach (var hit in res.Hits)
+                        {
+                            <article class="card group relative overflow-hidden">
+                                @if (editor) { <input type="checkbox" class="checkbox absolute top-2 left-2 z-10" data-select value="@hit.Id" aria-label="Auswählen" /> }
+                                <a href="@Model.DetailsUrl(hit)" class="block">
+                                    <div class="flex aspect-[3/4] items-center justify-center overflow-hidden bg-slate-100 dark:bg-slate-800">
+                                        @if (hit.HasThumbnail)
+                                        {
+                                            <img src="/api/documents/@hit.Id/thumbnail" alt="" loading="lazy" class="size-full object-cover object-top transition group-hover:scale-[1.02]" />
+                                        }
+                                        else
+                                        {
+                                            <i class="fa-solid @Ui.FormatIcon(hit.Format) text-5xl text-slate-300"></i>
+                                        }
+                                    </div>
+                                    <div class="p-3">
+                                        <h3 class="line-clamp-2 text-sm font-medium">@hit.Title</h3>
+                                        <p class="muted mt-1 truncate text-xs">@Ui.Date(hit.DocumentDate)@(hit.Correspondent is null ? "" : " · " + hit.Correspondent)</p>
+                                        @if (hit.TypeName is not null) { <div class="mt-2">@Markup.Chip(hit.TypeName, hit.TypeColor, hit.TypeIcon)</div> }
+                                    </div>
+                                </a>
+                            </article>
+                        }
+                    </div>
+
+                    @if (res.PageCount > 1)
+                    {
+                        <nav class="flex flex-wrap items-center justify-center gap-1" aria-label="Seiten">
+                            @if (res.Page > 1) { <a class="btn btn-secondary btn-sm" href="@Markup.With(r, ("page", (res.Page - 1).ToString()))"><i class="fa-solid fa-chevron-left"></i>Zurück</a> }
+                            @{
+                                var first = Math.Max(1, res.Page - 3);
+                                var last = Math.Min(res.PageCount, res.Page + 3);
+                            }
+                            @for (var p = first; p <= last; p++)
+                            {
+                                <a class="btn btn-sm @(p == res.Page ? "btn-primary" : "btn-ghost")" href="@Markup.With(r, ("page", p.ToString()))" aria-current="@(p == res.Page ? "page" : null)">@p</a>
+                            }
+                            @if (res.Page < res.PageCount) { <a class="btn btn-secondary btn-sm" href="@Markup.With(r, ("page", (res.Page + 1).ToString()))">Weiter<i class="fa-solid fa-chevron-right"></i></a> }
+                        </nav>
+                    }
+                }
+            }
+        </section>
+    </div>
+</div>
+}
+
+@section Scripts {
+    <script type="module" src="~/js/documents.js" asp-append-version="true"></script>
+}
