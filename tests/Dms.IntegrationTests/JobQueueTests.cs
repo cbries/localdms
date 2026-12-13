@@ -36,6 +36,49 @@ public sealed class JobQueueTests(PostgresFixture postgres)
         Assert.Equal(JobStatus.Succeeded, (await JobAsync(host, first)).Status);
     }
 
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("fail")]
+    [InlineData("recover")]
+    [InlineData("defer")]
+    public async Task ReprocessingRequestedDuringRunningJobIsNotLost(string outcome)
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var queue = host.Get<JobQueue>();
+        var document = (await host.UploadAsync("rechnung.txt", SampleDocuments.Invoice)).DocumentId!.Value;
+        var id = await queue.EnqueueAsync(new EnqueueRequest(JobType.Classify, document), Ct);
+        var running = await queue.ClaimAsync(JobLane.Ai, "w1", Ct);
+        Assert.Equal(id, running!.Id);
+        await queue.EnqueueAsync(new EnqueueRequest(JobType.Classify, document, Payload: new JobPayload { Force = true }, RepeatAfterRunning: true), Ct);
+        await queue.EnqueueAsync(new EnqueueRequest(JobType.Classify, document, Payload: new JobPayload { Force = true }, RepeatAfterRunning: true), Ct);
+
+        switch (outcome)
+        {
+            case "complete":
+                await queue.CompleteAsync(id, "w1", 1, Ct);
+                break;
+            case "fail":
+                Assert.True(await queue.FailAsync(running, "w1", "Fehler", permanent: true, 1, Ct));
+                break;
+            case "recover":
+                await host.ExecuteAsync("UPDATE processing_jobs SET attempts = max_attempts, lease_expires_at = now() - interval '1 minute' WHERE id = @id", ("id", id));
+                Assert.Equal(1, await queue.RecoverExpiredLeasesAsync(ct: Ct));
+                await host.MakeDelayedJobsDueAsync();
+                break;
+            case "defer":
+                await queue.DeferAsync(id, "w1", TimeSpan.Zero, "Später", Ct);
+                break;
+        }
+
+        var next = await queue.ClaimAsync(JobLane.Ai, "w2", Ct);
+        Assert.NotNull(next);
+        Assert.Equal(id, next.Id);
+        Assert.True(JobPayload.Parse(next.Payload).Force);
+        await queue.CompleteAsync(id, "w2", 1, Ct);
+        Assert.Null(await queue.ClaimAsync(JobLane.Ai, "w3", Ct));
+        Assert.Equal(JobStatus.Succeeded, (await JobAsync(host, id)).Status);
+    }
+
     [Fact]
     public async Task ClaimsFollowPriorityAndParallelWorkersGetEachJobExactlyOnce()
     {

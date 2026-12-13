@@ -20,6 +20,92 @@ public sealed class WebTests(PostgresFixture postgres)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task ReclassifyAllIsAdminOnlyAntiforgeryProtectedAndWorksWithAutomaticClassificationDisabled()
+    {
+        await using var app = await WebApp.StartAsync(postgres);
+        await app.CreateUserAsync("admin", Roles.Admin);
+        await app.CreateUserAsync("reader", Roles.Reader);
+        var admin = await app.SignInAsync("admin");
+        var reader = await app.SignInAsync("reader");
+        await app.Services.GetRequiredService<SettingsService>().UpdateAsync(s => s.Ai.AutoClassify = false, Ct);
+        var document = new Document { Sha256 = new string('c', 64), Title = "Brief", Status = DocumentStatus.Completed };
+        await using (var db = await app.DbAsync())
+        {
+            db.Documents.Add(document);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var html = WebUtility.HtmlDecode(await admin.GetStringAsync("/Settings/System", Ct));
+        Assert.Contains("Alle KI-Analysen erneut starten", html);
+        Assert.Contains("data-confirm=", html);
+        var denied = await reader.PostAsync("/Settings/System?handler=ReclassifyAll", new FormUrlEncodedContent([]), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+        Assert.Contains("/Account/AccessDenied", denied.Headers.Location?.ToString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync("/Settings/System?handler=ReclassifyAll", new FormUrlEncodedContent([]), Ct)).StatusCode);
+        var response = await WebApp.PostFormAsync(admin, "/Settings/System?handler=ReclassifyAll", [], "/Settings/System");
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var result = WebUtility.HtmlDecode(await admin.GetStringAsync("/Settings/System", Ct));
+        Assert.Contains("1 Dokument(e) für eine erneute KI-Analyse eingeplant", result);
+        await using var after = await app.DbAsync();
+        Assert.True(await after.Jobs.AnyAsync(j => j.DocumentId == document.Id && j.Type == JobType.Classify && j.Status == JobStatus.Pending, Ct));
+    }
+
+    [Fact]
+    public async Task DocumentDetailsShowOriginalFileNameInHeader()
+    {
+        await using var app = await WebApp.StartAsync(postgres);
+        await app.CreateUserAsync("admin", Roles.Admin);
+        var client = await app.SignInAsync("admin");
+        var document = new Document
+        {
+            Sha256 = new string('b', 64),
+            Title = "Rechnung",
+            OriginalFileName = "Original & <Rechnung>.pdf",
+            Status = DocumentStatus.Completed,
+            Locations =
+            [
+                new DocumentLocation
+                {
+                    Source = new DocumentSource { Name = "Archiv", RootPath = "/sources/archiv", Kind = SourceKind.Reference },
+                    RelativePath = "Ordner & Ablage/Original.pdf",
+                    Status = LocationStatus.Missing,
+                },
+            ],
+        };
+        await using (var db = await app.DbAsync())
+        {
+            document.Locations.Add(new DocumentLocation
+            {
+                Source = document.Locations[0].Source,
+                RelativePath = "Zweitkopie/Original.pdf",
+                Status = LocationStatus.Present,
+            });
+            db.Documents.Add(document);
+            db.AiAnalyses.Add(new AiAnalysis
+            {
+                DocumentId = document.Id,
+                RawResponse = """{"title":"Vorschlag <ungeprüft>"}""",
+                ValidatedResult = "{}",
+                Warnings = """["Vorschlag nicht übernommen"]""",
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var html = await client.GetStringAsync($"/Documents/{document.Id}", Ct);
+        var header = html[..html.IndexOf("data-viewer-section", StringComparison.Ordinal)];
+        Assert.Contains("Originaldatei: Original &amp; &lt;Rechnung&gt;.pdf", header);
+        Assert.Contains("Original &amp; &lt;Rechnung&gt;.pdf", html[header.Length..]);
+        var filePanel = html[html.IndexOf("data-panel=\"file\"", StringComparison.Ordinal)..];
+        Assert.Contains("/sources/archiv/Ordner &amp; Ablage/Original.pdf", filePanel);
+        Assert.Contains("/sources/archiv/Zweitkopie/Original.pdf", filePanel);
+        Assert.Contains("fehlt", filePanel);
+        Assert.Contains("vorhanden", filePanel);
+        Assert.Contains("KI-Rohvorschläge anzeigen", html);
+        Assert.Contains("Vorschlag <ungeprüft>", WebUtility.HtmlDecode(html));
+        Assert.DoesNotContain("Vorschlag <ungeprüft>", html);
+    }
+
+    [Fact]
     public async Task EmptyOcrPageOffersConfidenceReviewInTheTextTab()
     {
         await using var app = await WebApp.StartAsync(postgres);
@@ -43,6 +129,7 @@ public sealed class WebTests(PostgresFixture postgres)
         Assert.Contains("OCR-Qualität prüfen", details);
         Assert.Contains("Mit Tesseract erneut erkennen", details);
         Assert.Contains("data-reprocess=\"OcrReview\"", details);
+        Assert.Contains("Keine Fundorte bekannt.", details);
     }
 
     [Fact]

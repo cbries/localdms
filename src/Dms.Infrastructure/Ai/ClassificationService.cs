@@ -117,11 +117,19 @@ public sealed class ClassificationService(
                     return;
                 }
                 document = current;
-                var context = await BuildValidationContextAsync(db, document, pages, settings, ct);
+                var context = await BuildValidationContextAsync(db, pages, settings, ct);
                 validated = ClassificationValidator.Validate(analysis.Result, context);
 
-                var ruleKeys = await ApplyCorrectionRuleAsync(db, validated, ct);
-                await ApplyAsync(db, document, validated, ruleKeys, ct);
+                if (validated.Confidence >= settings.Ai.ReviewThreshold)
+                {
+                    var ruleKeys = await ApplyCorrectionRuleAsync(db, validated, ct);
+                    await ApplyAsync(db, document, validated, ruleKeys, ct);
+                }
+                else
+                {
+                    validated.Warnings.Add("KI-Sicherheit unter der Übernahmeschwelle: Neue Vorschläge wurden nicht übernommen. Bisherige Angaben bleiben unverändert und sollten geprüft werden.");
+                    if (document.ReviewStatus != ReviewStatus.Reviewed) document.ReviewStatus = ReviewStatus.NeedsReview;
+                }
 
                 db.AiAnalyses.Add(new AiAnalysis
                 {
@@ -235,8 +243,6 @@ public sealed class ClassificationService(
             ["today"] = DateOnly.FromDateTime(time.GetLocalNow().DateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         });
 
-        var location = await db.Locations.AsNoTracking().Where(l => l.DocumentId == document.Id && l.Status == LocationStatus.Present)
-            .OrderByDescending(l => l.LastSeenAt).Select(l => l.RelativePath).FirstOrDefaultAsync(ct);
         var images = await RenderImagesAsync(db, document, imagePages, ct);
         var maxChars = Math.Max(2000, settings.Ai.MaxInputChars);
         var notes = new List<string>();
@@ -261,8 +267,6 @@ public sealed class ClassificationService(
             var (documentText, truncated) = BuildDocumentText(pages, maxChars);
             if (truncated && attempt == 1) notes.Add($"Dokumenttext für die Analyse auf {maxChars:N0} Zeichen gekürzt.");
             var user = new StringBuilder()
-                .AppendLine($"Dateiname: {document.OriginalFileName}")
-                .AppendLine($"Bisheriger Ordner: {FolderHints.FolderOf(location) ?? "–"}")
                 .AppendLine($"Seitenanzahl: {Math.Max(document.PageCount, pages.Count)}");
             if (images.Count > 0)
                 user.AppendLine($"Beigefügt sind Bilder der Seiten {string.Join(", ", imagePages.Take(images.Count))}, weil der erkannte Text unvollständig sein kann.");
@@ -485,17 +489,14 @@ public sealed class ClassificationService(
         await db.DocumentTypes.AsNoTracking().Where(t => t.IsActive).OrderBy(t => t.SortOrder).ThenBy(t => t.Name).ToListAsync(ct),
         await db.Categories.AsNoTracking().Where(c => c.IsActive).OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(ct));
 
-    private async Task<ValidationContext> BuildValidationContextAsync(DmsDbContext db, Document document, IReadOnlyList<DocumentPage> pages, DmsSettings settings, CancellationToken ct)
+    private async Task<ValidationContext> BuildValidationContextAsync(DmsDbContext db, IReadOnlyList<DocumentPage> pages, DmsSettings settings, CancellationToken ct)
     {
         var catalogs = await LoadCatalogsAsync(db, ct);
-        var location = await db.Locations.AsNoTracking().Where(l => l.DocumentId == document.Id)
-            .OrderBy(l => l.Status).ThenByDescending(l => l.LastSeenAt).Select(l => l.RelativePath).FirstOrDefaultAsync(ct);
         return new ValidationContext(
             pages.Select(p => new PageText(p.PageNumber, p.Text)).ToList(),
             catalogs.Types.Select(t => new CatalogEntry(t.Key, t.Name, t.Icon, t.Color, t.Description)).ToList(),
             catalogs.Categories.Select(c => new CatalogEntry(c.Key, c.Name, c.Icon, c.Color, c.Description)).ToList(),
             Catalog.TaxCategories,
-            location,
             DateOnly.FromDateTime(time.GetLocalNow().DateTime),
             settings.Ai.ReviewThreshold);
     }
@@ -546,7 +547,16 @@ public sealed class ClassificationService(
     private async Task ApplyAsync(DmsDbContext db, Document document, ValidatedClassification validated, HashSet<string> ruleKeys, CancellationToken ct)
     {
         var locked = new HashSet<string>(document.LockedFields, StringComparer.OrdinalIgnoreCase);
-        bool Free(string key) => !locked.Contains(key);
+        var existing = await db.Fields.Where(f => f.DocumentId == document.Id).ToDictionaryAsync(f => f.Key, ct);
+        bool Free(string key) => !locked.Contains(key)
+            && (!existing.TryGetValue(key, out var field) || field.Origin != FieldOrigin.User && !field.IsConfirmed);
+        bool ReplaceableRejected(string key) => Free(key) && validated.RejectedKeys.Contains(key)
+            && existing.TryGetValue(key, out var field) && field.Origin is FieldOrigin.Ai or FieldOrigin.Rule && !field.IsConfirmed;
+
+        if (ReplaceableRejected(FieldKeys.Title)) document.Title = DocumentLifecycle.TitleFromFileName(document.OriginalFileName);
+        if (ReplaceableRejected(FieldKeys.Summary)) document.Summary = null;
+        if (ReplaceableRejected(FieldKeys.Correspondent)) document.CorrespondentId = null;
+        if (ReplaceableRejected(FieldKeys.Recipient)) document.Recipient = null;
 
         if (Free(FieldKeys.Title) && !string.IsNullOrWhiteSpace(validated.Title)) document.Title = TextNormalizer.Truncate(validated.Title, 300);
         if (Free(FieldKeys.DocumentType))
@@ -581,7 +591,6 @@ public sealed class ClassificationService(
                 document.Tags.Add(new DocumentTag { DocumentId = document.Id, TagId = tag.Id, Origin = ruleKeys.Contains(FieldKeys.Tags) ? FieldOrigin.Rule : FieldOrigin.Ai });
         }
 
-        var existing = await db.Fields.Where(f => f.DocumentId == document.Id).ToDictionaryAsync(f => f.Key, ct);
         var now = time.GetUtcNow();
         foreach (var field in validated.Fields)
         {

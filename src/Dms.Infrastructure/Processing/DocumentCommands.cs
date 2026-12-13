@@ -44,7 +44,10 @@ public sealed partial class DocumentCommands(
 
     public static bool IsEditable(string key) => key == NotesKey || FieldKeys.Labels.ContainsKey(key);
 
-    public async Task<int> ReprocessAsync(IReadOnlyCollection<Guid> ids, ReprocessScope scope, CancellationToken ct)
+    public Task<int> ReprocessAsync(IReadOnlyCollection<Guid> ids, ReprocessScope scope, CancellationToken ct) =>
+        ReprocessAsync(ids, scope, JobPriority.Manual, repeatAfterRunning: false, ct);
+
+    private async Task<int> ReprocessAsync(IReadOnlyCollection<Guid> ids, ReprocessScope scope, int priority, bool repeatAfterRunning, CancellationToken ct)
     {
         if (ids.Count == 0) return 0;
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -77,7 +80,8 @@ public sealed partial class DocumentCommands(
                 case ReprocessScope.Classify:
                     document.AiStatus = AiStatus.Pending;
                     if (document.Status == DocumentStatus.Completed) document.Status = DocumentStatus.Searchable;
-                    requests.Add(new EnqueueRequest(JobType.Classify, document.Id, Priority: JobPriority.Manual, Payload: new JobPayload { Force = true }));
+                    requests.Add(new EnqueueRequest(JobType.Classify, document.Id, Priority: priority,
+                        Payload: new JobPayload { Force = true }, RepeatAfterRunning: repeatAfterRunning));
                     break;
                 case ReprocessScope.Embed:
                     document.EmbeddingStatus = AiStatus.Pending;
@@ -96,6 +100,25 @@ public sealed partial class DocumentCommands(
         foreach (var document in documents.Where(d => queuedIds.Contains(d.Id)))
             await notifier.DocumentChangedAsync(document.Id, "queued", (int)document.Status, ct);
         return requests.Count;
+    }
+
+    /// <summary>Plant für alle Dokumente außerhalb des Papierkorbs eine erneute KI-Analyse ein.</summary>
+    public async Task<int> ReprocessAllAiAsync(CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var ids = db.Documents.AsNoTracking().Where(d => d.DeletedAt == null).OrderBy(d => d.Id)
+            .Select(d => d.Id).AsAsyncEnumerable();
+        var batch = new List<Guid>(500);
+        var count = 0;
+        await foreach (var id in ids.WithCancellation(ct))
+        {
+            batch.Add(id);
+            if (batch.Count < 500) continue;
+            count += await ReprocessAsync(batch, ReprocessScope.Classify, JobPriority.Background, repeatAfterRunning: true, ct);
+            batch.Clear();
+        }
+        count += await ReprocessAsync(batch, ReprocessScope.Classify, JobPriority.Background, repeatAfterRunning: true, ct);
+        return count;
     }
 
     /// <summary>

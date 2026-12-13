@@ -14,7 +14,7 @@ public static class PipelineVersions
     public const int Ocr = 2;
     public const int Index = 1;
     public const int Thumbnail = 1;
-    public const int Classify = 1;
+    public const int Classify = 2;
     public const int Embed = 1;
 
     public static int For(PipelineStep step) => step switch

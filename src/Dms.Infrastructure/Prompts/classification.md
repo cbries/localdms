@@ -11,7 +11,7 @@ Analysiere das Dokument im Block <dokument> und antworte ausschließlich mit ein
 - document_type: genau einer der erlaubten Werte. Rechnungen von Handwerksbetrieben (Reparatur, Wartung, Montage, Renovierung, Installation) sind „handwerkerrechnung“. Verwende „sonstiges“ nur, wenn kein Typ passt.
 - category: die sachlich passendste erlaubte Kategorie; „sonstiges“ nur, wenn keine Kategorie hinreichend passt. Gehaltsabrechnungen und Arbeitsunterlagen gehören zu „arbeit-und-gehalt“, Steuerunterlagen zu „finanzen-und-steuern“, Rentenbescheide zu „rente“, Zugangsdaten und Informationen zu digitalen Postfächern zu „post-und-zugangsdaten“. Eine Rechnung mit Lieferschein bleibt eine Rechnung.
 - category_suggestion: nur wenn keine vorhandene Kategorie passt, ein kurzer allgemeiner Vorschlag für eine neue Kategorie (keine Personennamen, keine Pfade), sonst null.
-- Der Hinweis „Bisheriger Ordner“ ist eine unverbindliche Information über die bisherige Ablage. Berücksichtige ihn, wenn er zum Inhalt passt; bei Widerspruch hat der Dokumentinhalt Vorrang. Leite aus Ordnernamen keine Fakten oder Personen ab.
+- Verwende ausschließlich den Dokumentinhalt als Grundlage. Leite keine Fakten, Personen oder Themen aus anderem Kontext ab.
 - correspondent: Absender oder Aussteller (Firma, Behörde, Person) so, wie er im Dokument steht.
 - Datumswerte im Format JJJJ-MM-TT und nur, wenn sie im Dokument stehen. document_date ist das Ausstellungs- oder Belegdatum. payment_date nur, wenn eine Zahlung ausdrücklich bestätigt ist.
 - Nummern (Rechnungs-, Kunden-, Vertragsnummer, IBAN) exakt wie im Text.

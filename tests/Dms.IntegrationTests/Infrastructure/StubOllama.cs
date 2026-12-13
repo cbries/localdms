@@ -45,6 +45,8 @@ public sealed partial class StubOllama : HttpMessageHandler
     /// <summary>Wird vor jeder nicht-streamenden Chat-Antwort aufgerufen (z. B. um parallele Änderungen zu simulieren).</summary>
     public Func<string, Task>? OnChat { get; set; }
 
+    public JsonObject? ClassificationResponse { get; set; }
+
     /// <summary>Verzögert nicht-streamende Chat-Antworten (simuliert ein zu langsames Modell bei erreichbarem Dienst).</summary>
     public TimeSpan ChatDelay { get; set; }
 
@@ -146,7 +148,11 @@ public sealed partial class StubOllama : HttpMessageHandler
         if (ChatDelay > TimeSpan.Zero) await Task.Delay(ChatDelay, ct);
         if (OnChat is { } hook) await hook(prompt);
         JsonObject result;
-        if (prompt.Contains(InvoiceMarker, StringComparison.Ordinal))
+        if (ClassificationResponse is { } response)
+        {
+            result = (JsonObject)response.DeepClone();
+        }
+        else if (prompt.Contains(InvoiceMarker, StringComparison.Ordinal))
         {
             result = new JsonObject
             {

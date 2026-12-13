@@ -97,7 +97,7 @@ Der Schlüssel in der Tabelle ist zugleich der Name der Umgebungsvariablen für 
 | `Ai:Enabled` | `true` | Hauptschalter für Klassifizierung, Extraktion, Embeddings und Assistent |
 | `Ai:AutoClassify` | `true` | Neue Dokumente automatisch analysieren |
 | `Ai:AutoEmbed` | `true` | Neue Dokumente automatisch für die semantische Suche aufbereiten |
-| `Ai:ReviewThreshold` | `0.6` (Oberfläche: 60 %) | Unterhalb dieser Konfidenz landet ein Dokument im Posteingang zur Prüfung |
+| `Ai:ReviewThreshold` | `0.6` (Oberfläche: 60 %) | Unterhalb dieser Konfidenz werden neue KI-Vorschläge nicht übernommen und das Dokument wird zur Prüfung markiert |
 | `Ai:MaxInputChars` | `30000` | Maximale Textmenge je Analyse |
 | `Ai:UseImagesForPoorText` | `true` | Bei schwacher OCR Seitenbilder an ein multimodales Modell mitsenden |
 | `Ai:VisionTranscription` | `false` | Schwach erkannte Seiten zusätzlich vom Bildmodell abschreiben lassen (rechenintensiv) |

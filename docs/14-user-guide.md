@@ -321,6 +321,7 @@ Mehr über die Technik der Suche steht in [8 Sucharchitektur](08-search-architec
 ## 14.5 Dokumente ansehen und bearbeiten
 
 Ein Klick auf ein Dokument öffnet die Detailansicht: links die Vorschau, rechts die Angaben in mehreren Reitern.
+Der Originaldateiname steht direkt unter Titel und Status im Kopfbereich.
 
 ### Vorschau
 
@@ -347,10 +348,14 @@ Ein Klick auf ein Dokument öffnet die Detailansicht: links die Vorschau, rechts
 | Reiter | Inhalt |
 |---|---|
 | Metadaten | Alle Angaben zum Dokument, Steuer, Notizen, erkannte Angaben, verknüpfte Dokumente |
-| KI | Ergebnis der KI-Auswertung: Status, Modell, Sicherheit, Dauer und „Hinweise der Prüfung“. Ein „⚠“ am Reiter weist auf Hinweise hin |
+| KI | Ergebnis der KI-Auswertung: Status, Modell, Sicherheit, Dauer, „Hinweise der Prüfung“ und ungeprüfte Rohvorschläge. Ein „⚠“ am Reiter weist auf Hinweise hin |
 | Text | Erkannter Text je Seite mit Herkunft und Erkennungsqualität, zum Kopieren |
 | Verlauf | Verarbeitungsschritte, Fundorte der Datei („vorhanden“ oder „fehlt“) und Historie |
-| Datei | Dateiname, Format, Größe, Seiten, Daten, Prüfsumme und Dokument-ID |
+| Datei | Dateiname, Fundorte mit Pfad und Status, Format, Größe, Seiten, Daten, Prüfsumme und Dokument-ID |
+
+Unterhalb der KI-Prüfschwelle werden neue KI-Vorschläge nicht übernommen; vorhandene Angaben bleiben unverändert.
+Die Rohvorschläge können Sie im Reiter „KI“ prüfen. KI-Titel, Tags und Zusammenfassungen sind keine automatisch
+inhaltlich geprüften Aussagen.
 
 ### Angaben bearbeiten
 
@@ -688,6 +693,11 @@ Einzelheiten stehen in [5 Konfiguration](05-configuration.md).
 - **„Wartung“:**
   - „KI-Analyse nachholen“ reiht Dokumente ein, die ohne KI importiert wurden. Das läuft sonst automatisch alle
     10 Minuten.
+  - „Alle KI-Analysen erneut starten“ plant nach Bestätigung sämtliche Dokumente außerhalb des Papierkorbs für eine
+    erneute Analyse im Hintergrund ein, auch bereits analysierte. Laufende Analysen werden anschließend wiederholt.
+    Das kann lange dauern; geschützte manuelle Angaben und Originaldateien bleiben erhalten. Ohne auswertbaren Inhalt
+    kann eine Analyse übersprungen werden. OCR und Embeddings werden nicht pauschal neu gestartet; bei aktivierter
+    Bildtranskription kann die KI jedoch schwache Seiten erneut lesen und damit Embeddings veralten lassen.
   - „Semantische Suche abgleichen“ erzeugt fehlende oder veraltete Einträge der Bedeutungssuche.
   - „Textqualität prüfen“ bewertet gespeicherte Textebenen mit der aktuellen Prüflogik neu und lässt unlesbare
     (z. B. Zeichensalat in Kontoauszügen) per OCR neu erkennen. Läuft sonst automatisch alle 10 Minuten; die Schaltfläche
