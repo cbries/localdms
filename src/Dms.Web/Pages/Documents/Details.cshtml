@@ -32,6 +32,7 @@
                     @if (trashed) { <span class="badge badge-red"><i class="fa-solid fa-trash-can"></i>Im Papierkorb</span> }
                 </span>
             </div>
+            <p class="muted mt-1 text-xs break-all">Originaldatei: @d.OriginalFileName</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             @if (Model.InboxMode)
@@ -185,6 +186,7 @@
                         <div>
                             <label class="label" for="f-title">Titel</label>
                             <input id="f-title" class="input" data-field="@FieldKeys.Title" value="@d.Title" data-original="@d.Title" maxlength="300" />
+                            @if (Model.Field(FieldKeys.Title) is { Origin: FieldOrigin.Ai, Evidence: EvidenceStatus.Unverified }) { <p class="hint">KI-Vorschlag – inhaltlich nicht automatisch geprüft.</p> }
                         </div>
                         <div class="grid grid-cols-2 gap-3">
                             <div>
@@ -231,6 +233,7 @@
                             <label class="label" for="f-tags">Tags</label>
                             <input id="f-tags" class="input" data-field="@FieldKeys.Tags" value="@Model.TagsValue" data-original="@Model.TagsValue" placeholder="durch Komma getrennt" list="dl-tags" data-tag-suggest />
                             <datalist id="dl-tags"></datalist>
+                            @if (Model.Field(FieldKeys.Tags) is { Origin: FieldOrigin.Ai, Evidence: EvidenceStatus.Unverified }) { <p class="hint">KI-Vorschlag – inhaltlich nicht automatisch geprüft.</p> }
                         </div>
 
                         <div class="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
@@ -263,6 +266,7 @@
                         <div>
                             <label class="label" for="f-summary">Zusammenfassung</label>
                             <textarea id="f-summary" class="textarea" rows="3" data-field="@FieldKeys.Summary" data-original="@d.Summary" maxlength="4000">@d.Summary</textarea>
+                            @if (Model.Field(FieldKeys.Summary) is { Origin: FieldOrigin.Ai, Evidence: EvidenceStatus.Unverified }) { <p class="hint">KI-Vorschlag – inhaltlich nicht automatisch geprüft.</p> }
                         </div>
                         <div>
                             <label class="label" for="f-notes">Eigene Notizen</label>
@@ -390,6 +394,19 @@
                     {
                         <div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation mt-0.5"></i><div><strong>Hinweise der Prüfung</strong><ul class="mt-1 list-inside list-disc">@foreach (var w in a.Warnings) { <li>@w</li> }</ul></div></div>
                     }
+                    <details class="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+                        <summary class="cursor-pointer">KI-Rohvorschläge anzeigen (ungeprüft)</summary>
+                        @if (a.Suggestions.Count == 0) { <p class="muted mt-2">Keine Vorschläge vorhanden.</p> }
+                        else
+                        {
+                            <dl class="mt-2 grid grid-cols-[7rem_minmax(0,1fr)] gap-x-2 gap-y-1">
+                                @foreach (var suggestion in a.Suggestions)
+                                {
+                                    <dt class="muted">@suggestion.Key</dt><dd class="break-words">@suggestion.Value</dd>
+                                }
+                            </dl>
+                        }
+                    </details>
                 }
                 else
                 {
@@ -485,6 +502,17 @@
             <div class="hidden p-4" data-panel="file" role="tabpanel">
                 <dl class="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-2 text-sm">
                     <dt class="muted">Dateiname</dt><dd class="break-all">@d.OriginalFileName</dd>
+                    <dt class="muted">Fundorte</dt>
+                    <dd class="min-w-0">
+                        @if (Model.Locations.Count == 0) { <span class="muted">Keine Fundorte bekannt.</span> }
+                        @foreach (var l in Model.Locations)
+                        {
+                            <div class="mb-2 last:mb-0">
+                                <span class="font-medium">@l.Source</span> <span class="muted">(@Ui.SourceKind(l.Kind), @(l.Status == LocationStatus.Present ? "vorhanden" : "fehlt"))</span>
+                                <div class="font-mono text-xs break-all">@l.Path</div>
+                            </div>
+                        }
+                    </dd>
                     <dt class="muted">Format</dt><dd><i class="fa-solid @Ui.FormatIcon(d.Format) mr-1"></i>@Ui.FormatLabel(d.Format) <span class="muted">(@d.MimeType)</span></dd>
                     <dt class="muted">Größe</dt><dd>@Ui.Size(d.SizeBytes)</dd>
                     <dt class="muted">Seiten</dt><dd>@d.PageCount</dd>

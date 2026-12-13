@@ -227,6 +227,13 @@
                 <p class="muted flex-1 text-sm">Reiht Dokumente ein, die ohne KI importiert wurden (z. B. weil Ollama nicht lief). Läuft sonst automatisch alle 10 Minuten.</p>
                 <button type="submit" class="btn btn-secondary" data-busy-label="Reihe ein …"><i class="fa-solid fa-play"></i>Jetzt nachholen</button>
             </form>
+            <form method="post" asp-page-handler="ReclassifyAll" class="flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                <h3 class="font-medium"><i class="fa-solid fa-rotate mr-1.5 text-brand-600"></i>Alle KI-Analysen erneut starten</h3>
+                <p class="muted flex-1 text-sm">Plant alle @Ui.Number(Model.Stats.Documents) Dokument(e) außerhalb des Papierkorbs erneut ein. Geschützte manuelle Angaben und Originaldateien bleiben erhalten. Ohne auswertbaren Inhalt kann die Analyse übersprungen werden.</p>
+                <button type="submit" class="btn btn-secondary" disabled="@(Model.Stats.Documents == 0)"
+                        data-confirm="@Ui.Number(Model.Stats.Documents) Dokument(e) erneut analysieren? Die Verarbeitung läuft im Hintergrund und kann lange dauern. Laufende Analysen werden anschließend wiederholt. Originaldateien und geschützte manuelle Angaben bleiben erhalten."
+                        data-confirm-title="Alle KI-Analysen erneut starten" data-confirm-label="Analysen einplanen" data-busy-label="Reihe ein …"><i class="fa-solid fa-rotate"></i>Alle erneut analysieren</button>
+            </form>
             <form method="post" asp-page-handler="Embeddings" class="flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
                 <h3 class="font-medium"><i class="fa-solid fa-diagram-project mr-1.5 text-brand-600"></i>Semantische Suche abgleichen</h3>
                 <p class="muted flex-1 text-sm">Erzeugt fehlende oder veraltete Embeddings (nach Modellwechsel oder geänderter Abschnittsgröße).</p>

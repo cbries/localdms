@@ -20,8 +20,8 @@ public class ClassificationValidatorTests
         IBAN DE89 3704 0044 0532 0130 00
         """;
 
-    private static ValidationContext Context(string text, string? relativePath = null) =>
-        new([new PageText(1, text)], Catalog.DocumentTypes, Catalog.Categories, Catalog.TaxCategories, relativePath, new DateOnly(2025, 1, 1));
+    private static ValidationContext Context(string text) =>
+        new([new PageText(1, text)], Catalog.DocumentTypes, Catalog.Categories, Catalog.TaxCategories, new DateOnly(2025, 1, 1));
 
     [Fact]
     public void VerifiedValuesAreKeptWithEvidence()
@@ -103,12 +103,54 @@ public class ClassificationValidatorTests
     }
 
     [Fact]
-    public void UnknownCategoryFallsBackToFolderHint()
+    public void UnknownCategoryFallsBackToSonstiges()
     {
         var raw = new ClassificationResult { Title = "Police", DocumentType = "Versicherungspolice", Category = "Gibtsnicht", Confidence = 0.9 };
-        var v = ClassificationValidator.Validate(raw, Context("Versicherungsschein Nr. 12345", "Versicherungen/2023/police.pdf"));
-        Assert.Equal("versicherungen", v.CategoryKey);
+        var v = ClassificationValidator.Validate(raw, Context("Versicherungsschein Nr. 12345"));
+        Assert.Equal("sonstiges", v.CategoryKey);
         Assert.True(v.NeedsReview);
+    }
+
+    [Fact]
+    public void UnrelatedSuggestionsAreRejectedAndNamesNeedFullEvidence()
+    {
+        var raw = new ClassificationResult
+        {
+            Title = "Bewerbung Professur Verwaltungsinformatik 2024",
+            Summary = "Bewerbung für Professur Verwaltungsinformatik 2024",
+            Tags = ["Professur", "Lizenz"],
+            Correspondent = "Microsoft Bewerbung",
+            Recipient = "mwd",
+            Confidence = 0.9,
+        };
+        var v = ClassificationValidator.Validate(raw, Context("Code von Microsoft. Lizenz für die Software."));
+        Assert.Null(v.Title);
+        Assert.Null(v.Summary);
+        Assert.Null(v.Correspondent);
+        Assert.Null(v.Recipient);
+        Assert.Equal(["Lizenz"], v.Tags);
+        Assert.True(v.NeedsReview);
+        Assert.Contains(FieldKeys.Title, v.RejectedKeys);
+        Assert.Contains(FieldKeys.Summary, v.RejectedKeys);
+        Assert.Equal(EvidenceStatus.Unverified, Assert.Single(v.Fields, f => f.Key == FieldKeys.Tags).Status);
+    }
+
+    [Fact]
+    public void GeneratedTextIsNotMarkedAsVerifiedEvenWhenWordsOverlap()
+    {
+        var raw = new ClassificationResult
+        {
+            Title = "Rechnung Heizungswartung",
+            Summary = "Die Rechnung betrifft die Wartung einer Heizung.",
+            Tags = ["Heizung", "Gas"],
+            Confidence = 0.9,
+        };
+        var v = ClassificationValidator.Validate(raw, Context(InvoiceText));
+        Assert.Equal("Rechnung Heizungswartung", v.Title);
+        Assert.NotNull(v.Summary);
+        Assert.Contains("Gas", v.Tags);
+        Assert.All(v.Fields.Where(f => f.Key is FieldKeys.Title or FieldKeys.Summary or FieldKeys.Tags),
+            f => Assert.Equal(EvidenceStatus.Unverified, f.Status));
     }
 
     [Fact]

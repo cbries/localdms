@@ -96,6 +96,22 @@ public sealed class SystemModel(
         return RedirectToPage();
     }
 
+    public async Task<IActionResult> OnPostReclassifyAllAsync(CancellationToken ct)
+    {
+        var reason = await AiBlockerAsync(requireEmbedding: false, ct, requireAutoClassify: false);
+        if (reason is not null)
+        {
+            TempData["Error"] = reason;
+            return RedirectToPage();
+        }
+        var count = await commands.ReprocessAllAiAsync(ct);
+        await audit.RecordAsync(AuditActions.JobsChanged, "maintenance", "ai-reclassify-all", new { count }, ct: ct);
+        TempData["Success"] = count == 0
+            ? "Es gibt keine Dokumente außerhalb des Papierkorbs."
+            : $"{Ui.Number(count)} Dokument(e) für eine erneute KI-Analyse eingeplant. Den Fortschritt sehen Sie unter „Verarbeitung“.";
+        return RedirectToPage();
+    }
+
     public async Task<IActionResult> OnPostEmbeddingsAsync(CancellationToken ct)
     {
         var reason = await AiBlockerAsync(requireEmbedding: true, ct);
@@ -215,11 +231,11 @@ public sealed class SystemModel(
         }
     }
 
-    private async Task<string?> AiBlockerAsync(bool requireEmbedding, CancellationToken ct)
+    private async Task<string?> AiBlockerAsync(bool requireEmbedding, CancellationToken ct, bool requireAutoClassify = true)
     {
         var settings = await settingsService.GetAsync(ct);
         if (!settings.Ai.Enabled) return "Die KI-Funktionen sind ausgeschaltet (Einstellungen → Allgemein).";
-        if (!requireEmbedding && !settings.Ai.AutoClassify) return "Die automatische Klassifizierung ist ausgeschaltet (Einstellungen → Allgemein).";
+        if (!requireEmbedding && requireAutoClassify && !settings.Ai.AutoClassify) return "Die automatische Klassifizierung ist ausgeschaltet (Einstellungen → Allgemein).";
         if (requireEmbedding && (!settings.Search.SemanticEnabled || !settings.Ai.AutoEmbed))
             return "Die semantische Suche bzw. die automatische Embedding-Erzeugung ist ausgeschaltet (Einstellungen → Allgemein).";
         var state = await ollama.GetStatusAsync(refresh: true, ct);

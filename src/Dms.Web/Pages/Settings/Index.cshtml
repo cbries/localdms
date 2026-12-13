@@ -81,7 +81,7 @@
                         @{ await Toggle(nameof(input.VisionTranscription), input.VisionTranscription, d.VisionTranscription, "Schwer lesbare Seiten per Bildmodell abschreiben", "Rechenintensiv – sinnvoll für Handschrift und schlechte Scans."); }
                     </div>
                     <div>
-                        @{ await Number(nameof(input.ReviewThresholdPercent), input.ReviewThresholdPercent, d.ReviewThresholdPercent, "Prüfschwelle", "%", "Unterhalb dieser KI-Sicherheit landet ein Dokument im Posteingang zur Prüfung.", 0, 100); }
+                        @{ await Number(nameof(input.ReviewThresholdPercent), input.ReviewThresholdPercent, d.ReviewThresholdPercent, "Prüfschwelle", "%", "Unterhalb dieser KI-Sicherheit werden neue Vorschläge nicht übernommen und das Dokument wird zur Prüfung markiert.", 0, 100); }
                         @{ await Number(nameof(input.MaxInputChars), input.MaxInputChars, d.MaxInputChars, "Max. Textlänge für die Analyse", "Zeichen", "Längere Dokumente werden gekürzt (Anfang und Ende bleiben erhalten).", 2000, 400000); }
                         @{ await Number(nameof(input.MaxVisionPages), input.MaxVisionPages, d.MaxVisionPages, "Max. Seitenbilder je Dokument", "Seiten", null, SettingLimits.MaxVisionPagesMin, SettingLimits.MaxVisionPagesMax); }
                         @{ await Number(nameof(input.AssistantMaxSources), input.AssistantMaxSources, d.AssistantMaxSources, "Quellen je Assistent-Antwort", "Abschnitte", "Mehr Quellen = vollständigere, aber langsamere Antworten.", SettingLimits.AssistantSourcesMin, SettingLimits.AssistantSourcesMax); }

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Dms.Core.Domain;
 using Dms.Infrastructure.Ai;
 using Dms.Infrastructure.Data;
@@ -16,6 +17,75 @@ namespace Dms.IntegrationTests;
 public sealed class PipelineTests(PostgresFixture postgres)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ReclassifyAllBatchesDocumentsExcludesTrashAndForcesPendingJobs()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var documents = Enumerable.Range(1, 503).Select(i => new Document
+        {
+            Sha256 = i.ToString("x64"),
+            Title = $"Dokument {i}",
+            Status = DocumentStatus.Completed,
+            AiStatus = AiStatus.Completed,
+            DeletedAt = i == 503 ? DateTimeOffset.UtcNow : null,
+        }).ToList();
+        await using (var db = await host.DbAsync())
+        {
+            db.Documents.AddRange(documents);
+            await db.SaveChangesAsync(Ct);
+        }
+        await host.Get<JobQueue>().EnqueueAsync(new EnqueueRequest(JobType.Classify, documents[0].Id), Ct);
+        Assert.Equal(502, await host.Get<DocumentCommands>().ReprocessAllAiAsync(Ct));
+
+        await using var after = await host.DbAsync();
+        var jobs = await after.Jobs.AsNoTracking().Where(j => j.Type == JobType.Classify && j.Status == JobStatus.Pending).ToListAsync(Ct);
+        Assert.Equal(502, jobs.Count);
+        Assert.All(jobs, j => Assert.True(JobPayload.Parse(j.Payload).Force));
+        Assert.DoesNotContain(jobs, j => j.DocumentId == documents[^1].Id);
+        Assert.Equal(502, await after.Documents.CountAsync(d => d.AiStatus == AiStatus.Pending, Ct));
+    }
+
+    [Fact]
+    public async Task ReclassifyAllRepeatsRunningAnalysisAndPreservesManualTitle()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("rechnung.txt", SampleDocuments.Invoice);
+        var commands = host.Get<DocumentCommands>();
+        var edit = await commands.EditAsync(id, new DocumentEdit(new() { ["title"] = "Mein Titel" }), null, Ct);
+        Assert.True(edit.Success);
+        Assert.Equal(1, await commands.ReprocessAsync([id], ReprocessScope.Classify, Ct));
+        host.Ollama.OnChat = async _ =>
+        {
+            host.Ollama.OnChat = null;
+            Assert.Equal(1, await commands.ReprocessAllAiAsync(Ct));
+        };
+        var before = host.Ollama.Count("api/chat");
+        var executed = await host.DrainAsync();
+        Assert.Equal(2, executed.Count(e => e == (JobType.Classify, JobOutcome.Succeeded)));
+        Assert.Equal(before + 2, host.Ollama.Count("api/chat"));
+        await using var db = await host.DbAsync();
+        var document = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == id, Ct);
+        Assert.Equal("Mein Titel", document.Title);
+        Assert.Equal(AiStatus.Completed, document.AiStatus);
+    }
+
+    [Fact]
+    public async Task ReclassifyAllSkipsDocumentsWithoutUsableContent()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var document = new Document { Sha256 = new string('d', 64), Title = "Leer", Status = DocumentStatus.Completed };
+        await using (var db = await host.DbAsync())
+        {
+            db.Documents.Add(document);
+            await db.SaveChangesAsync(Ct);
+        }
+        Assert.Equal(1, await host.Get<DocumentCommands>().ReprocessAllAiAsync(Ct));
+        Assert.Contains((JobType.Classify, JobOutcome.Succeeded), await host.DrainAsync());
+        await using var after = await host.DbAsync();
+        Assert.Equal(AiStatus.Skipped, (await after.Documents.SingleAsync(d => d.Id == document.Id, Ct)).AiStatus);
+        Assert.Equal(0, host.Ollama.Count("api/chat"));
+    }
 
     [Fact]
     public async Task UploadedInvoiceRunsThroughTheCompletePipeline()
@@ -177,6 +247,117 @@ public sealed class PipelineTests(PostgresFixture postgres)
         Assert.Contains("XYZ-999", warnings);
         Assert.Contains("999,99", warnings);
         Assert.Contains("IBAN", warnings);
+    }
+
+    [Fact]
+    public async Task LowConfidenceKeepsExistingValuesAndDoesNotApplyNewSuggestions()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("Rechnung.txt", SampleDocuments.Invoice);
+        host.Ollama.ClassificationResponse = new JsonObject
+        {
+            ["title"] = "Rechnung Gasheizung verändert",
+            ["category"] = "versicherungen",
+            ["correspondent"] = "Heizungsbau Schmidt GmbH",
+            ["summary"] = "Rechnung zur Wartung der Gasheizung.",
+            ["tags"] = new JsonArray("Wartung"),
+            ["confidence"] = 0.1,
+        };
+        await host.Get<ClassificationService>().ClassifyAsync(id, true, null, Ct);
+
+        await using var db = await host.DbAsync();
+        var document = await db.Documents.AsNoTracking().Include(d => d.Category).Include(d => d.Tags).ThenInclude(t => t.Tag)
+            .SingleAsync(d => d.Id == id, Ct);
+        Assert.Equal("Rechnung Heizungswartung Schmidt", document.Title);
+        Assert.Equal("rechnungen", document.Category?.Key);
+        Assert.Contains(document.Tags, t => t.Tag!.Name == "Heizung");
+        Assert.Equal(ReviewStatus.NeedsReview, document.ReviewStatus);
+        var analysis = await db.AiAnalyses.Where(a => a.DocumentId == id).OrderByDescending(a => a.CreatedAt).FirstAsync(Ct);
+        Assert.Contains("nicht übernommen", analysis.Warnings);
+        Assert.Contains("Rechnung Gasheizung verändert", analysis.RawResponse);
+    }
+
+    [Theory]
+    [InlineData(0.59, false)]
+    [InlineData(0.60, true)]
+    public async Task ConfidenceThresholdControlsWhetherSuggestionsAreApplied(double confidence, bool applied)
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("Rechnung.txt", SampleDocuments.Invoice);
+        host.Ollama.ClassificationResponse = new JsonObject
+        {
+            ["title"] = "Rechnung Gasheizung",
+            ["confidence"] = confidence,
+        };
+        await host.Get<ClassificationService>().ClassifyAsync(id, true, null, Ct);
+
+        await using var db = await host.DbAsync();
+        var document = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == id, Ct);
+        Assert.Equal(applied ? "Rechnung Gasheizung" : "Rechnung Heizungswartung Schmidt", document.Title);
+    }
+
+    [Fact]
+    public async Task FolderPathIsNotSentToModelAndRejectedOldAiValuesAreCleared()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("Rechnung.txt", SampleDocuments.Invoice);
+        await using (var db = await host.DbAsync())
+        {
+            var location = await db.Locations.SingleAsync(l => l.DocumentId == id, Ct);
+            location.RelativePath = "GeheimesOrdnermerkmal/Rechnung.txt";
+            var document = await db.Documents.SingleAsync(d => d.Id == id, Ct);
+            document.Recipient = "Manuell";
+            document.LockedFields.Add("recipient");
+            await db.SaveChangesAsync(Ct);
+        }
+
+        host.Ollama.ClassificationResponse = new JsonObject
+        {
+            ["title"] = "Bewerbung Professur",
+            ["summary"] = "Bewerbung für eine Professur",
+            ["correspondent"] = "Erfundener Absender",
+            ["recipient"] = "Erfundener Empfänger",
+            ["confidence"] = 0.95,
+        };
+        await host.Get<ClassificationService>().ClassifyAsync(id, true, null, Ct);
+
+        var request = host.Ollama.Requests.Last(r => r.Path == "api/chat");
+        Assert.DoesNotContain("GeheimesOrdnermerkmal", request.Body);
+        Assert.DoesNotContain("Bisheriger Ordner:", request.Body);
+        Assert.DoesNotContain("Dateiname:", request.Body);
+        await using var after = await host.DbAsync();
+        var result = await after.Documents.AsNoTracking().Include(d => d.Fields).SingleAsync(d => d.Id == id, Ct);
+        Assert.Equal("Rechnung", result.Title);
+        Assert.Null(result.Summary);
+        Assert.Null(result.CorrespondentId);
+        Assert.Equal("Manuell", result.Recipient);
+        Assert.DoesNotContain(result.Fields, f => f.Key is "title" or "summary" or "correspondent");
+        Assert.Equal(ReviewStatus.NeedsReview, result.ReviewStatus);
+    }
+
+    [Fact]
+    public async Task ConfirmedFieldsAreNotOverwrittenEvenWithoutAnExplicitLock()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("Rechnung.txt", SampleDocuments.Invoice);
+        await using (var db = await host.DbAsync())
+        {
+            var title = await db.Fields.SingleAsync(f => f.DocumentId == id && f.Key == "title", Ct);
+            title.IsConfirmed = true;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        host.Ollama.ClassificationResponse = new JsonObject
+        {
+            ["title"] = "Rechnung Gasheizung",
+            ["confidence"] = 0.95,
+        };
+        await host.Get<ClassificationService>().ClassifyAsync(id, true, null, Ct);
+
+        await using var after = await host.DbAsync();
+        var document = await after.Documents.AsNoTracking().Include(d => d.Fields).SingleAsync(d => d.Id == id, Ct);
+        Assert.Equal("Rechnung Heizungswartung Schmidt", document.Title);
+        Assert.True(Assert.Single(document.Fields, f => f.Key == "title").IsConfirmed);
     }
 
     [Fact]

@@ -16,7 +16,7 @@ public sealed class DetailsModel(IDbContextFactory<DmsDbContext> dbFactory, Sear
     public sealed record FieldView(string Key, string Label, string? Value, FieldOrigin Origin, EvidenceStatus Evidence, bool Confirmed, int? Page, string? EvidenceText, string? Note);
     public sealed record LocationView(string Source, SourceKind Kind, string Path, LocationStatus Status, DateTimeOffset LastSeen, DateTimeOffset? MissingSince);
     public sealed record LinkedDocument(Guid Id, string Title, DateOnly? Date, string? Hint);
-    public sealed record AnalysisView(string Model, string PromptVersion, double? Confidence, int DurationMs, bool UsedImages, int InputChars, DateTimeOffset CreatedAt, IReadOnlyList<string> Warnings);
+    public sealed record AnalysisView(string Model, string PromptVersion, double? Confidence, int DurationMs, bool UsedImages, int InputChars, DateTimeOffset CreatedAt, IReadOnlyList<string> Warnings, IReadOnlyList<KeyValuePair<string, string>> Suggestions);
 
     /// <summary>Felder, die im Metadaten-Formular eigene Eingabeelemente haben.</summary>
     public static readonly HashSet<string> CoreKeys =
@@ -89,7 +89,26 @@ public sealed class DetailsModel(IDbContextFactory<DmsDbContext> dbFactory, Sear
             List<string> warnings;
             try { warnings = JsonSerializer.Deserialize<List<string>>(analysis.Warnings) ?? []; }
             catch (JsonException) { warnings = []; }
-            Analysis = new AnalysisView(analysis.Model, analysis.PromptVersion, analysis.Confidence, analysis.DurationMs, analysis.UsedImages, analysis.InputChars, analysis.CreatedAt, warnings);
+            using var raw = JsonDocument.Parse(analysis.RawResponse);
+            var suggestions = new List<KeyValuePair<string, string>>();
+            if (raw.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var (key, label) in FieldKeys.Labels)
+                {
+                    if (!raw.RootElement.TryGetProperty(key, out var value)) continue;
+                    var text = value.ValueKind switch
+                    {
+                        JsonValueKind.String => value.GetString(),
+                        JsonValueKind.Number => value.GetRawText(),
+                        JsonValueKind.True => "Ja",
+                        JsonValueKind.False => "Nein",
+                        JsonValueKind.Array => string.Join(", ", value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString())),
+                        _ => null,
+                    };
+                    if (!string.IsNullOrWhiteSpace(text)) suggestions.Add(new(label, text));
+                }
+            }
+            Analysis = new AnalysisView(analysis.Model, analysis.PromptVersion, analysis.Confidence, analysis.DurationMs, analysis.UsedImages, analysis.InputChars, analysis.CreatedAt, warnings, suggestions);
         }
 
         var related = History.Where(v => v.RelatedDocumentId is not null).Select(v => v.RelatedDocumentId!.Value).Distinct().ToList();

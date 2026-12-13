@@ -16,7 +16,8 @@ public sealed record EnqueueRequest(
     int Priority = JobPriority.NewFile,
     object? Payload = null,
     string? DedupKey = null,
-    TimeSpan? Delay = null);
+    TimeSpan? Delay = null,
+    bool RepeatAfterRunning = false);
 
 public sealed record LaneCounts(JobLane Lane, int Pending, int Running, int Failed);
 
@@ -35,13 +36,17 @@ public sealed class JobQueue(NpgsqlDataSource dataSource, IDbContextFactory<DmsD
 {
     public static readonly TimeSpan DefaultLease = TimeSpan.FromMinutes(2);
 
+    // Ein laufender Job hat seine Nutzdaten bereits geladen; die Markierung plant nach dessen Ende einen weiteren Lauf ein.
     private const string EnqueueSql = """
         INSERT INTO processing_jobs (type, lane, status, priority, document_id, source_id, payload, dedup_key, attempts, max_attempts,
                                      available_at, created_at, cancel_requested)
         VALUES (@type, @lane, 0, @priority, @document_id, @source_id, @payload, @dedup_key, 0, @max_attempts, now() + @delay, now(), false)
         ON CONFLICT (dedup_key) WHERE status IN (0, 1) DO UPDATE SET
             priority = GREATEST(processing_jobs.priority, EXCLUDED.priority),
-            payload = CASE WHEN processing_jobs.status = 0 THEN processing_jobs.payload || EXCLUDED.payload ELSE processing_jobs.payload END,
+            payload = CASE
+                WHEN processing_jobs.status = 0 THEN processing_jobs.payload || EXCLUDED.payload
+                WHEN @repeat_after_running THEN processing_jobs.payload || EXCLUDED.payload || '{"repeatAfterRunning":true}'::jsonb
+                ELSE processing_jobs.payload END,
             available_at = CASE WHEN processing_jobs.status = 0 THEN LEAST(processing_jobs.available_at, EXCLUDED.available_at) ELSE processing_jobs.available_at END
         RETURNING id
         """;
@@ -96,6 +101,7 @@ public sealed class JobQueue(NpgsqlDataSource dataSource, IDbContextFactory<DmsD
         command.Parameters.AddWithValue("dedup_key", NormalizeDedupKey(request.DedupKey ?? JobRules.DedupKey(request.Type, request.DocumentId, request.SourceId)));
         command.Parameters.AddWithValue("max_attempts", JobRules.DefaultMaxAttempts(request.Type));
         command.Parameters.AddWithValue("delay", request.Delay ?? TimeSpan.Zero);
+        command.Parameters.AddWithValue("repeat_after_running", request.RepeatAfterRunning);
         return command;
     }
 
@@ -123,7 +129,8 @@ public sealed class JobQueue(NpgsqlDataSource dataSource, IDbContextFactory<DmsD
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var jobs = await db.Jobs.FromSqlRaw("""
             UPDATE processing_jobs SET status = 1, attempts = attempts + 1, started_at = now(), finished_at = NULL, locked_by = {0},
-                   lease_expires_at = now() + {1}, heartbeat_at = now(), progress_message = NULL, progress_percent = NULL, cancel_requested = false
+                   lease_expires_at = now() + {1}, heartbeat_at = now(), progress_message = NULL, progress_percent = NULL, cancel_requested = false,
+                   payload = payload - 'repeatAfterRunning'
             WHERE id = (
                 SELECT id FROM processing_jobs
                 WHERE status = 0 AND lane = {2} AND available_at <= now()
@@ -156,23 +163,50 @@ public sealed class JobQueue(NpgsqlDataSource dataSource, IDbContextFactory<DmsD
 
     public Task CompleteAsync(long jobId, string workerId, int durationMs, CancellationToken ct = default) =>
         ExecuteAsync("""
-            UPDATE processing_jobs SET status = 2, finished_at = now(), duration_ms = @duration, locked_by = NULL, lease_expires_at = NULL,
-                   last_error = NULL, progress_percent = 100
-            WHERE id = @id AND locked_by = @worker
+            WITH updated AS (
+                UPDATE processing_jobs SET
+                    status = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN 0 ELSE 2 END,
+                    finished_at = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN NULL ELSE now() END,
+                    attempts = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN 0 ELSE attempts END,
+                    available_at = now(), payload = payload - 'repeatAfterRunning',
+                    duration_ms = @duration, locked_by = NULL, lease_expires_at = NULL, last_error = NULL,
+                    progress_percent = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN NULL ELSE 100 END
+                WHERE id = @id AND locked_by = @worker AND status = 1
+                RETURNING document_id, type, status
+            )
+            UPDATE documents SET ai_status = 0, status = CASE WHEN status = 3 THEN 2 ELSE status END
+            WHERE deleted_at IS NULL AND id IN (SELECT document_id FROM updated WHERE status = 0 AND type = 4)
             """, ct, ("id", jobId), ("worker", workerId), ("duration", durationMs));
 
     /// <summary>Fehlschlag: erneuter Versuch mit exponentiellem Backoff oder endgültig fehlgeschlagen.</summary>
     public async Task<bool> FailAsync(ProcessingJob job, string workerId, string error, bool permanent, int durationMs, CancellationToken ct = default)
     {
-        var willRetry = !permanent && job.Attempts < job.MaxAttempts;
-        await ExecuteAsync("""
-            UPDATE processing_jobs SET status = @status, available_at = now() + @delay, finished_at = CASE WHEN @status = 3 THEN now() END,
+        var retryNormally = !permanent && job.Attempts < job.MaxAttempts;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            UPDATE processing_jobs SET
+                   status = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN 0 ELSE @status END,
+                   attempts = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN 0 ELSE attempts END,
+                   available_at = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN now() ELSE now() + @delay END,
+                   finished_at = CASE WHEN @status = 3 AND NOT (payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested) THEN now() END,
                    last_error = @error, locked_by = NULL, lease_expires_at = NULL, duration_ms = @duration
-            WHERE id = @id AND locked_by = @worker
-            """, ct, ("id", job.Id), ("worker", workerId), ("status", willRetry ? (int)JobStatus.Pending : (int)JobStatus.Failed),
-            ("delay", willRetry ? JobRules.RetryDelay(job.Attempts) : TimeSpan.Zero), ("error", Truncate(error, 4000)), ("duration", durationMs));
+            WHERE id = @id AND locked_by = @worker AND status = 1 RETURNING status, attempts
+            """, connection);
+        command.Parameters.AddWithValue("id", job.Id);
+        command.Parameters.AddWithValue("worker", workerId);
+        command.Parameters.AddWithValue("status", retryNormally ? (int)JobStatus.Pending : (int)JobStatus.Failed);
+        command.Parameters.AddWithValue("delay", retryNormally ? JobRules.RetryDelay(job.Attempts) : TimeSpan.Zero);
+        command.Parameters.AddWithValue("error", Truncate(error, 4000));
+        command.Parameters.AddWithValue("duration", durationMs);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+        {
+            logger.LogWarning("Job {JobId} gehört nicht mehr zu Worker {WorkerId}; der Fehlschlag wird nicht erneut eingetragen.", job.Id, workerId);
+            return true;
+        }
+        var willRetry = reader.GetInt32(0) == (int)JobStatus.Pending;
         if (willRetry)
-            logger.LogWarning("Job {JobId} ({Type}) fehlgeschlagen, neuer Versuch {Attempt}/{Max} folgt: {Error}", job.Id, JobRules.DisplayName(job.Type), job.Attempts + 1, job.MaxAttempts, error);
+            logger.LogWarning("Job {JobId} ({Type}) fehlgeschlagen, neuer Versuch {Attempt}/{Max} folgt: {Error}", job.Id, JobRules.DisplayName(job.Type), reader.GetInt32(1) + 1, job.MaxAttempts, error);
         return willRetry;
     }
 
@@ -219,8 +253,9 @@ public sealed class JobQueue(NpgsqlDataSource dataSource, IDbContextFactory<DmsD
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var command = new NpgsqlCommand("""
             UPDATE processing_jobs SET
-                status = CASE WHEN attempts >= max_attempts THEN 3 ELSE 0 END,
-                finished_at = CASE WHEN attempts >= max_attempts THEN now() END,
+                status = CASE WHEN attempts >= max_attempts AND NOT (payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested) THEN 3 ELSE 0 END,
+                finished_at = CASE WHEN attempts >= max_attempts AND NOT (payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested) THEN now() END,
+                attempts = CASE WHEN payload @> '{"repeatAfterRunning":true}' AND NOT cancel_requested THEN 0 ELSE attempts END,
                 last_error = 'Verarbeitung unterbrochen (Worker beendet oder nicht mehr erreichbar)',
                 locked_by = NULL, lease_expires_at = NULL, available_at = now() + interval '5 seconds'
             WHERE status = 1 AND (lease_expires_at < now() OR (@prefix <> '' AND locked_by LIKE @prefix || '%' AND locked_by <> @current))

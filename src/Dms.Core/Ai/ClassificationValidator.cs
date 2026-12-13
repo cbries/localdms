@@ -26,6 +26,7 @@ public sealed class ValidatedClassification
     public int? TaxYear { get; set; }
     public double Confidence { get; set; }
     public List<ValidatedField> Fields { get; } = [];
+    public HashSet<string> RejectedKeys { get; } = [];
     public List<string> Warnings { get; } = [];
     public bool NeedsReview { get; set; }
 
@@ -37,7 +38,6 @@ public sealed record ValidationContext(
     IReadOnlyList<CatalogEntry> DocumentTypes,
     IReadOnlyList<CatalogEntry> Categories,
     IReadOnlyList<CatalogEntry> TaxCategories,
-    string? RelativePath,
     DateOnly Today,
     double ReviewThreshold = 0.6);
 
@@ -59,8 +59,13 @@ public static partial class ClassificationValidator
         if (title is not null)
         {
             title = FileExtension().Replace(title, string.Empty).Trim();
-            result.Title = title.Length > 0 ? title : null;
-            if (result.Title is not null) result.Fields.Add(new(FieldKeys.Title, result.Title, EvidenceStatus.Verified, null, null));
+            result.Title = title.Length > 0 && HasTextAnchor(title, allText) ? title : null;
+            if (result.Title is not null) result.Fields.Add(new(FieldKeys.Title, result.Title, EvidenceStatus.Unverified, null, null, "KI-Formulierung; inhaltlich nicht automatisch geprüft."));
+            else if (title.Length > 0)
+            {
+                result.RejectedKeys.Add(FieldKeys.Title);
+                result.Warnings.Add("Der vorgeschlagene Titel hat keinen erkennbaren Bezug zum Dokumenttext und wurde nicht übernommen.");
+            }
         }
 
         // Typ und Kategorie (nur erlaubte Werte)
@@ -77,15 +82,6 @@ public static partial class ClassificationValidator
         result.CategoryKey = category?.Key ?? Catalog.FallbackCategoryKey;
         if (category is null && !string.IsNullOrWhiteSpace(raw.Category))
             result.Warnings.Add($"Unbekannte Kategorie \"{raw.Category}\" – \"Sonstiges\" verwendet.");
-        if (result.CategoryKey == Catalog.FallbackCategoryKey)
-        {
-            var folderCategory = FolderHints.MatchCategory(ctx.RelativePath, ctx.Categories);
-            if (folderCategory is not null)
-            {
-                result.CategoryKey = folderCategory;
-                result.Warnings.Add("Kategorie aus der bisherigen Ordnerablage übernommen.");
-            }
-        }
         result.Fields.Add(new(FieldKeys.Category, result.CategoryKey, EvidenceStatus.Verified, null, null));
         result.CategorySuggestion = CleanString(raw.CategorySuggestion, 60);
 
@@ -168,12 +164,23 @@ public static partial class ClassificationValidator
         {
             var normalizedTag = char.ToUpper(tag[0], CultureInfo.GetCultureInfo("de-DE")) + tag[1..];
             if (result.Tags.Any(t => TextNormalizer.NameKey(t) == TextNormalizer.NameKey(normalizedTag))) continue;
+            if (!HasTextAnchor(normalizedTag, allText))
+            {
+                result.Warnings.Add($"Das Schlagwort \"{normalizedTag}\" hat keinen erkennbaren Bezug zum Dokumenttext und wurde nicht übernommen.");
+                continue;
+            }
             result.Tags.Add(normalizedTag);
             if (result.Tags.Count >= 6) break;
         }
-        if (result.Tags.Count > 0) result.Fields.Add(new(FieldKeys.Tags, string.Join(", ", result.Tags), EvidenceStatus.Verified, null, null));
+        if (result.Tags.Count > 0) result.Fields.Add(new(FieldKeys.Tags, string.Join(", ", result.Tags), EvidenceStatus.Unverified, null, null, "KI-Schlagwörter; inhaltlich nicht automatisch geprüft."));
         result.Summary = CleanString(raw.Summary, 1200);
-        if (result.Summary is not null) result.Fields.Add(new(FieldKeys.Summary, result.Summary, EvidenceStatus.Verified, null, null));
+        if (result.Summary is not null && !HasTextAnchor(result.Summary, allText))
+        {
+            result.Warnings.Add("Die vorgeschlagene Zusammenfassung hat keinen erkennbaren Bezug zum Dokumenttext und wurde nicht übernommen.");
+            result.RejectedKeys.Add(FieldKeys.Summary);
+            result.Summary = null;
+        }
+        if (result.Summary is not null) result.Fields.Add(new(FieldKeys.Summary, result.Summary, EvidenceStatus.Unverified, null, null, "KI-Zusammenfassung; inhaltlich nicht automatisch geprüft."));
 
         // Steuern (nur Hinweis – keine steuerliche Beurteilung)
         var taxCategory = raw.TaxCategory is null or ClassificationSchema.NoTaxCategory ? null : Resolve(raw.TaxCategory, ctx.TaxCategories);
@@ -231,14 +238,32 @@ public static partial class ClassificationValidator
         var ev = EvidenceLocator.FindText(pages, value);
         if (ev is null)
         {
-            // Teilbelege (z. B. "Stadtwerke Musterstadt" vs. "Stadtwerke Musterstadt GmbH") über das längste Wort.
-            var longest = value.Split(' ', StringSplitOptions.RemoveEmptyEntries).OrderByDescending(w => w.Length).FirstOrDefault();
-            if (longest is { Length: >= 5 }) ev = EvidenceLocator.FindText(pages, longest);
+            result.RejectedKeys.Add(key);
+            result.Warnings.Add($"{FieldKeys.Label(key)} \"{value}\" steht nicht im Text und wurde nicht übernommen.");
+            return null;
         }
-        var status = ev is not null && !uncertain.Contains(key) ? EvidenceStatus.Verified : EvidenceStatus.Unverified;
-        result.Fields.Add(new(key, value, status, ev?.PageNumber, ev?.Snippet, ev is null ? "Im Text nicht wörtlich gefunden." : null));
+        var status = uncertain.Contains(key) ? EvidenceStatus.Unverified : EvidenceStatus.Verified;
+        result.Fields.Add(new(key, value, status, ev.PageNumber, ev.Snippet));
         return value;
     }
+
+    private static bool HasTextAnchor(string value, string text)
+    {
+        var source = TextNormalizer.FoldGerman(text).ToLowerInvariant();
+        var words = TextWords().Matches(TextNormalizer.FoldGerman(value).ToLowerInvariant())
+            .Select(m => m.Value)
+            .Where(word => word.Length >= 3 && !CommonWords.Contains(word))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return words.Count > 0 && words.Count(word => source.Contains(word, StringComparison.Ordinal)) * 2 >= words.Count;
+    }
+
+    private static readonly HashSet<string> CommonWords = new(StringComparer.Ordinal)
+    {
+        "aber", "auch", "dabei", "dass", "diese", "dieser", "dieses", "eine", "einem", "einen", "einer", "eines",
+        "sind", "ueber", "unter", "wird", "wurde", "werden", "sowie", "durch", "nach", "fuer", "dokument", "datei",
+        "und", "der", "die", "das", "mit", "den", "des", "von", "ist", "ein", "zum", "zur", "aus", "the", "and", "for", "this", "that", "with", "from",
+    };
 
     private static DateOnly? AddDate(ValidatedClassification result, string key, string? raw, IReadOnlyList<PageText> pages, DateOnly today, bool allowFuture, HashSet<string> uncertain)
     {
@@ -304,6 +329,8 @@ public static partial class ClassificationValidator
     private static partial Regex FileExtension();
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+    [GeneratedRegex(@"\p{L}+")]
+    private static partial Regex TextWords();
     [GeneratedRegex(@"^[A-Z]{3}$")]
     private static partial Regex CurrencyCode();
     [GeneratedRegex(@"\b(?:Geburt(?:snachweis|surkunde|sbescheinigung|sanzeige)?|Quittung|Kassenbon|Kaufbeleg)\b", RegexOptions.IgnoreCase)]

@@ -40,6 +40,14 @@ Dabei gelten vier Grundsätze:
 
 Von Hand stoßen Sie beides unter „Einstellungen → System & Wartung“ an: „KI-Analyse nachholen“ mit „Jetzt nachholen“ und „Semantische Suche abgleichen“ mit „Jetzt abgleichen“. Dokumente mit „KI-Fehler“ oder „KI übersprungen“ erfasst der automatische Lauf nicht. Für sie gibt es „Neu verarbeiten“ (Abschnitt 9.4).
 
+Mit „Alle KI-Analysen erneut starten“ können Sie dort nach Bestätigung sämtliche Dokumente außerhalb des Papierkorbs
+erneut analysieren lassen, etwa nach einem Modellwechsel. Auch laufende Analysen werden anschließend wiederholt.
+Die Jobs laufen mit Hintergrundpriorität; geschützte manuelle Angaben und Originaldateien bleiben erhalten. Dokumente
+ohne auswertbaren Inhalt können übersprungen werden. KI, Ollama und ein Analysemodell müssen verfügbar sein; die
+automatische Analyse neuer Dokumente muss dafür nicht eingeschaltet sein. OCR und Embeddings werden nicht pauschal neu
+gestartet. Bei aktivierter Bildtranskription kann die KI jedoch schwache Seiten erneut lesen; dadurch können bestehende
+Embeddings veralten und später neu erzeugt werden.
+
 ## 9.2 Ollama anbinden
 
 Web und Worker sprechen Ollama per HTTP an ([`OllamaClient.cs`](../src/Dms.Infrastructure/Ai/OllamaClient.cs)). Das Web nutzt Ollama für die semantische Suche, den Assistenten und die Modellverwaltung, der Worker für Analyse und Embeddings.
@@ -225,12 +233,12 @@ Beteiligte Dateien: [`ClassificationService.cs`](../src/Dms.Infrastructure/Ai/Cl
 3. Optional werden schwach erkannte Seiten per Bildmodell abgeschrieben und passende Seitenbilder ausgewählt (siehe „Bildmodell“).
 4. Das Analysemodell wird aufgerufen, mit bis zu 3 Versuchen.
 5. Ist unter „Datenextraktion“ ein **anderes** Modell gewählt, läuft ein zweiter vollständiger Aufruf mit diesem Modell. Dessen Datums-, Betrags- und Nummernfelder, Währung und IBAN haben Vorrang; Absender und Empfänger übernimmt HomeDMS nur, wenn sie fehlen. Als Modell steht dann „A + B“ im Protokoll.
-6. Das Ergebnis wird gegen den Text geprüft, Korrekturregeln werden angewendet, und die Werte werden in das Dokument übernommen.
+6. Das Ergebnis wird gegen den Text geprüft. Ab der Prüfschwelle werden Korrekturregeln angewendet und zulässige Werte übernommen; darunter bleiben bisherige Angaben unverändert.
 
 ### Eingabe an das Modell
 
 - **Systemprompt:** `classification.md` mit den aktiven Dokumenttypen, Kategorien und steuerlichen Kategorien aus der Datenbank (jeweils als „Schlüssel (Name)“) und dem heutigen Datum.
-- **Nachricht:** „Dateiname: …“, „Bisheriger Ordner: …“ (Ordnerpfad der Datei, sonst „–“) und „Seitenanzahl: …“, bei Seitenbildern zusätzlich „Beigefügt sind Bilder der Seiten …“. Danach folgt der Text im Block `<dokument>` mit Seitenmarken „--- Seite n ---“. Laut Prompt ist der Ordner nur ein unverbindlicher Hinweis; bei Widerspruch hat der Inhalt Vorrang.
+- **Nachricht:** „Seitenanzahl: …“, bei Seitenbildern zusätzlich „Beigefügt sind Bilder der Seiten …“. Danach folgt der Text im Block `<dokument>` mit Seitenmarken „--- Seite n ---“. Dateiname und Ordnerpfad werden nicht übergeben.
 - **Kürzung:** Der Text umfasst höchstens „Max. Textlänge für die Analyse“ Zeichen (mindestens 2000). HomeDMS nimmt 75 % vom Anfang und 25 % vom Ende, weil Summen oft auf der letzten Seite stehen. Dazwischen steht „[… n Seite(n) ausgelassen …]“.
 - **Aufrufparameter:** Temperatur 0. Die Ausgabe ist per JSON-Schema (`format`) erzwungen. Bei Modellen mit Denkmodus schaltet HomeDMS das Denken ab (`think: false`).
 
@@ -250,21 +258,22 @@ Alle Felder sind Pflicht, zusätzliche Felder sind nicht erlaubt. Bei optionalen
 
 ### Prüfung gegen den Dokumenttext
 
-Der `EvidenceLocator` sucht jeden Wert im Seitentext. Er ignoriert dabei Groß- und Kleinschreibung sowie Akzente und behandelt „ß“ wie „ss“. Bei Nummern vergleicht er nur Buchstaben und Ziffern. Gefundene Belege speichert er mit Seite und Textausschnitt.
+Für belegpflichtige Werte sucht der `EvidenceLocator` im Seitentext. Er ignoriert dabei Groß- und Kleinschreibung sowie Akzente und behandelt „ß“ wie „ss“. Bei Nummern vergleicht er nur Buchstaben und Ziffern. Gefundene Belege speichert er mit Seite und Textausschnitt.
 
 | Feld | Regel |
 |---|---|
-| Typ, Kategorie | Unbekannte Schlüssel werden zu „Sonstiges“, mit Warnung. Bei der Ersatzkategorie übernimmt HomeDMS eine zum Ordnernamen passende Kategorie („Kategorie aus der bisherigen Ordnerablage übernommen.“). |
-| Absender, Empfänger, Immobilie, Person | Der Wert bleibt erhalten, gilt ohne Fundstelle aber als unbelegt („Im Text nicht wörtlich gefunden.“). |
+| Typ, Kategorie | Unbekannte Schlüssel werden zu „Sonstiges“, mit Warnung. Der Ordnername wird nicht zur Bestimmung verwendet. |
+| Absender, Empfänger, Immobilie, Person | Ohne vollständige Fundstelle im Text wird der vorgeschlagene Wert nicht übernommen. |
 | Datumsangaben | Ohne Fundstelle werden sie verworfen. Rechnungs-, Leistungs- und Zahlungsdatum dürfen nicht in der Zukunft liegen. Dasselbe gilt für das Dokumentdatum z. B. bei Rechnungen, Kaufbelegen, Kontoauszügen und Gehaltsabrechnungen. Bei Rechnungen übernimmt HomeDMS ein im Text ausdrücklich beschriftetes Datum (z. B. „Rechnungsdatum“) als Dokumentdatum. |
 | Nummern, IBAN | Nummern müssen exakt im Text stehen. Die IBAN braucht zusätzlich eine gültige Prüfsumme. Sonst werden die Werte verworfen. |
 | Beträge | Nicht belegte Beträge werden verworfen. |
 | Währung | ISO-Code. Fehlt er bei erkannten Beträgen, gilt EUR, sofern „€“ oder „EUR“ im Text steht. |
-| Schlagwörter, Zusammenfassung | Höchstens 6 Schlagwörter mit je 40 Zeichen; die Zusammenfassung hat höchstens 1200 Zeichen. |
+| Titel, Schlagwörter, Zusammenfassung | Nur wenn mindestens die Hälfte der aussagekräftigen Wörter im Dokumenttext vorkommt; sonst keine Übernahme und Hinweis zur Prüfung. Diese einfache Plausibilitätsprüfung kann Paraphrasen verwerfen und ist kein inhaltlicher Beweis. Übernommene KI-Formulierungen bleiben als ungeprüft gekennzeichnet. Höchstens 6 Schlagwörter mit je 40 Zeichen; die Zusammenfassung hat höchstens 1200 Zeichen. |
 | Steuer | Steuerangaben sind stets unbelegt markiert: „Potenziell steuerrelevant – keine steuerliche Beurteilung.“. Fehlt das Steuerjahr oder liegt es außerhalb von 1990 bis zum nächsten Jahr, leitet HomeDMS es aus dem belegten Zahlungsdatum bzw. dem Dokumentdatum ab. |
 | Confidence | Wird auf 0–1 begrenzt. Fehlt sie, gilt 0,5. |
 
 In den Dokumentdetails steht neben jedem Feld ein Symbol: ein Häkchen für „Im Dokument belegt“, ein Fragezeichen für „Nicht im Text belegt – bitte prüfen“. Über „S. n“ springen Sie zur Fundstelle. Der Tab „KI“ zeigt Modell, „Prompt-Version“ und „Hinweise der Prüfung“.
+Im Reiter „KI“ lassen sich auch die ungeprüften Rohvorschläge einsehen. Unterhalb der Prüfschwelle werden neue Vorschläge nicht übernommen; bisherige Angaben bleiben erhalten und müssen gegebenenfalls manuell überprüft werden. Bereits vorhandene Fehlanalysen werden nicht automatisch korrigiert.
 
 ### Prüfschwelle und Posteingang
 
@@ -471,7 +480,7 @@ Alle Werte außer den Modellprofilen und Vorzugslisten stellen Administratoren u
 | „Embeddings automatisch erzeugen“ | `Ai:AutoEmbed` | an | Embeddings nach dem Import einplanen |
 | „Seitenbilder bei schwacher Texterkennung nutzen“ | `Ai:UseImagesForPoorText` | an | Seitenbilder an ein bildfähiges Analysemodell senden |
 | „Schwer lesbare Seiten per Bildmodell abschreiben“ | `Ai:VisionTranscription` | aus | OCR-Text schwacher Seiten per Bildmodell ersetzen |
-| „Prüfschwelle“ | `Ai:ReviewThreshold` | 60 % | Darunter erhält ein Dokument „Prüfung nötig“ |
+| „Prüfschwelle“ | `Ai:ReviewThreshold` | 60 % | Darunter werden neue Vorschläge nicht übernommen und das Dokument erhält „Prüfung nötig“ |
 | „Max. Textlänge für die Analyse“ | `Ai:MaxInputChars` | 30 000 | Längere Texte werden gekürzt (Anfang und Ende bleiben) |
 | „Max. Seitenbilder je Dokument“ | `Ai:MaxVisionPages` | 3 | Einstellbar 1–8 |
 | „Quellen je Assistent-Antwort“ | `Ai:AssistantMaxSources` | 8 | Einstellbar 2–20 |
