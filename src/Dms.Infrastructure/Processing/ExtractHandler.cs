@@ -62,12 +62,17 @@ public sealed class ExtractHandler(
 
         using var scope = logger.BeginScope(new Dictionary<string, object> { ["DocumentId"] = document.Id, ["JobId"] = context.Job.Id });
         var total = Stopwatch.StartNew();
-        if (context.Force)
+        var reviewOcr = context.Payload.Reason == "ocr-review";
+        if (context.Force && !reviewOcr)
         {
             store.DeleteDerived(document.Id);
             document.OcrPdfPath = null;
             document.PreviewPdfPath = null;
             document.ThumbnailPath = null;
+            DocumentLifecycle.InitializeAiStatus(document, settings);
+        }
+        else if (reviewOcr)
+        {
             DocumentLifecycle.InitializeAiStatus(document, settings);
         }
         document.Status = DocumentStatus.Processing;
@@ -79,6 +84,11 @@ public sealed class ExtractHandler(
         var workDir = store.CreateTempDirectory("extract");
         try
         {
+            var previousPages = reviewOcr
+                ? await db.Pages.AsNoTracking().Where(p => p.DocumentId == document.Id).OrderBy(p => p.PageNumber)
+                    .Select(p => new ExtractedPage(p.PageNumber, p.Text, p.Source, p.OcrConfidence)).ToListAsync(ct)
+                : null;
+            var hadTextLayer = document.HasTextLayer;
             await context.ReportAsync("Text wird extrahiert …", 5, ct);
             var outcome = document.Format switch
             {
@@ -87,6 +97,20 @@ public sealed class ExtractHandler(
                 FileFormat.LegacyOffice or FileFormat.Rtf => await ProcessConvertedOnlyAsync(original, document, settings, workDir, context, ct),
                 _ => await ProcessExtractorAsync(original, document, settings, workDir, context, ct),
             };
+
+            if (previousPages is not null)
+            {
+                var targets = context.Payload.Pages?.ToHashSet() ?? [];
+                var previous = previousPages.ToDictionary(p => p.PageNumber);
+                foreach (var page in outcome.Pages.Where(p => targets.Contains(p.PageNumber) && p.Source == PageTextSource.Ocr))
+                {
+                    if (!previous.TryGetValue(page.PageNumber, out var old) || !string.IsNullOrWhiteSpace(page.Text) || string.IsNullOrWhiteSpace(old.Text))
+                        previous[page.PageNumber] = page;
+                }
+                outcome.Pages.Clear();
+                outcome.Pages.AddRange(previous.Values.OrderBy(p => p.PageNumber));
+                document.HasTextLayer |= hadTextLayer;
+            }
 
             StepTracker.Finish(extractStep, StepStatus.Succeeded, outcome.Engine, outcome.EngineVersion,
                 outcome.Notes.Count > 0 ? string.Join(" ", outcome.Notes.Take(5)) : null,
@@ -99,8 +123,9 @@ public sealed class ExtractHandler(
             var indexWatch = Stopwatch.StartNew();
             var stats = await indexer.IndexAsync(db, document, outcome.Pages, ct);
             await StepTracker.RecordAsync(db, document.Id, PipelineStep.Index, StepStatus.Succeeded, "postgres-fts", await indexer.CurrentChunkingKeyAsync(ct),
-                $"{stats.Pages} Seiten, {stats.Chunks} Abschnitte, {stats.Identifiers} Kennungen", indexWatch.ElapsedMilliseconds, ct,
-                new { stats.Pages, stats.Chunks, stats.Identifiers, stats.Characters, stats.Language, quality = stats.Quality.ToString() });
+                $"{stats.Pages} Seiten, {stats.Chunks} Abschnitte, {stats.Identifiers} Kennungen, {stats.LowConfidencePages} OCR-Seiten mit niedriger Confidence ausgeschlossen",
+                indexWatch.ElapsedMilliseconds, ct,
+                new { stats.Pages, stats.Chunks, stats.Identifiers, stats.Characters, stats.LowConfidencePages, stats.Language, quality = stats.Quality.ToString() });
 
             document.Status = DocumentStatus.Searchable;
             if (stats.Characters == 0 && document.OcrStatus is OcrStatus.Failed)
@@ -110,7 +135,9 @@ public sealed class ExtractHandler(
             }
             else if (stats.Characters == 0)
             {
-                document.ErrorMessage = "Das Dokument enthält keinen erkennbaren Text.";
+                document.ErrorMessage = stats.LowConfidencePages > 0
+                    ? "OCR-Text vorhanden, aber wegen niedriger Confidence nicht indexiert. Bitte OCR-Qualität prüfen."
+                    : "Das Dokument enthält keinen erkennbaren Text.";
             }
             if (document.Status == DocumentStatus.Failed || stats.Characters == 0)
             {
@@ -205,8 +232,12 @@ public sealed class ExtractHandler(
         var texts = pages.ToDictionary(p => p.PageNumber, p => new ExtractedPage(p.PageNumber, p.Text, p.Text.Length > 0 ? PageTextSource.Embedded : PageTextSource.None));
 
         var ocrEnabled = settings.Ocr.Enabled && settings.Ocr.Mode != OcrMode.Never;
-        var forceAll = settings.Ocr.Mode == OcrMode.Always || context.Payload.Reason == "ocr";
-        var targets = forceAll ? pages.Select(p => p.PageNumber).ToList() : pages.Where(p => p.Quality.Quality <= TextQuality.Poor).Select(p => p.PageNumber).ToList();
+        var forceAll = context.Payload.Reason == "ocr" ||
+                       settings.Ocr.Mode == OcrMode.Always && context.Payload.Reason != "ocr-review";
+        var reviewPages = context.Payload.Reason == "ocr-review" ? context.Payload.Pages?.Where(p => p > 0).Distinct().ToHashSet() : null;
+        var targets = reviewPages is { Count: > 0 } ? reviewPages.Order().ToList()
+            : forceAll ? pages.Select(p => p.PageNumber).ToList()
+            : pages.Where(p => p.Quality.Quality <= TextQuality.Poor).Select(p => p.PageNumber).ToList();
         if (pages.Count == 0)
         {
             targets = [1];
@@ -225,7 +256,8 @@ public sealed class ExtractHandler(
         await context.ReportAsync($"OCR für {targets.Count} von {Math.Max(pages.Count, 1)} Seiten …", 20, ct);
         var watch = Stopwatch.StartNew();
         var anyTargetHasText = targets.Any(t => texts.TryGetValue(t, out var page) && page.Text.Trim().Length > 0);
-        var ocrResult = await ocr.OcrPdfAsync(original, targets, anyTargetHasText, pages.Count, settings, workDir, forceAll, ct);
+        var ocrResult = await ocr.OcrPdfAsync(original, targets, anyTargetHasText, pages.Count, settings, workDir, forceAll, ct,
+            forceTesseract: context.Payload.ForceTesseract == true);
         result.OcrDurationMs = watch.ElapsedMilliseconds;
         result.OcrEngine = ocrResult.Engine;
         result.OcrEngineVersion = ocrResult.EngineVersion;
@@ -234,17 +266,40 @@ public sealed class ExtractHandler(
 
         if (ocrResult.Status is OcrStatus.Completed or OcrStatus.Partial)
         {
-            var ocrPages = ocrResult.Pages ?? ReadOcrPdf(ocrResult.OutputPdf, ocrResult.OcrPages, ct);
+            var ocrPages = (ocrResult.Pages ?? ReadOcrPdf(ocrResult.OutputPdf, ocrResult.OcrPages, ct)).ToList();
+            if (settings.Ocr.Deskew && ocrResult.Engine == "ocrmypdf")
+            {
+                var weakPages = ocrPages.Where(OcrService.NeedsRetry).Select(p => p.PageNumber).ToList();
+                var retryPages = weakPages.Take(5).ToList();
+                if (weakPages.Count > retryPages.Count)
+                    result.Notes.Add($"Automatische OCR-Nachbearbeitung auf {retryPages.Count} schwache Seiten begrenzt.");
+                if (retryPages.Count > 0)
+                {
+                    var retry = await ocr.OcrPdfAsync(original, retryPages, false, pages.Count, settings, workDir, false, ct, forceTesseract: true);
+                    foreach (var page in retry.Pages ?? [])
+                    {
+                        var index = ocrPages.FindIndex(p => p.PageNumber == page.PageNumber);
+                        if (index >= 0 && OcrService.IsBetterRetry(page, ocrPages[index]))
+                        {
+                            ocrPages[index] = page;
+                            result.OcrEngine = "ocrmypdf + tesseract";
+                        }
+                    }
+                    if (retry.Status is OcrStatus.Failed or OcrStatus.Partial)
+                        logger.LogWarning("OCR-Nachbearbeitung unvollständig: {Message}", retry.Message);
+                }
+            }
             var replaced = 0;
             foreach (var page in ocrPages)
             {
                 texts.TryGetValue(page.PageNumber, out var current);
-                if (current is null || IsBetter(page.Text, current.Text) || forceAll)
+                if (current is null || IsBetter(page.Text, current.Text) || forceAll || reviewPages?.Contains(page.PageNumber) == true)
                 {
                     texts[page.PageNumber] = page with { Source = PageTextSource.Ocr };
                     replaced++;
                 }
             }
+            result.OcrDurationMs = watch.ElapsedMilliseconds;
             if (ocrResult.OutputPdf is not null && File.Exists(ocrResult.OutputPdf))
             {
                 document.OcrPdfPath = SaveDerived(document.Id, ocrResult.OutputPdf, "ocr.pdf");
@@ -290,14 +345,26 @@ public sealed class ExtractHandler(
 
         await context.ReportAsync("Texterkennung (OCR) …", 20, ct);
         var watch = Stopwatch.StartNew();
-        var ocrResult = await ocr.OcrImageAsync(original, settings, workDir, ct);
+        var ocrResult = await ocr.OcrImageAsync(original, settings, workDir, ct, forceTesseract: context.Payload.ForceTesseract == true);
         result.OcrDurationMs = watch.ElapsedMilliseconds;
         result.OcrEngine = ocrResult.Engine;
         result.OcrEngineVersion = ocrResult.EngineVersion;
         result.OcrMessage = ocrResult.Message;
         if (ocrResult.Status is OcrStatus.Completed or OcrStatus.Partial)
         {
-            var pages = ocrResult.Pages ?? ReadOcrPdf(ocrResult.OutputPdf, [], ct);
+            var pages = (ocrResult.Pages ?? ReadOcrPdf(ocrResult.OutputPdf, [], ct)).ToList();
+            if (settings.Ocr.Deskew && ocrResult.Engine == "ocrmypdf" && pages.Count > 0 && OcrService.NeedsRetry(pages[0]))
+            {
+                var retry = await ocr.OcrImageAsync(original, settings, workDir, ct, forceTesseract: true);
+                if (retry.Pages?.FirstOrDefault() is { } candidate && OcrService.IsBetterRetry(candidate, pages[0]))
+                {
+                    pages[0] = candidate;
+                    result.OcrEngine = "ocrmypdf + tesseract";
+                }
+                if (retry.Status is OcrStatus.Failed or OcrStatus.Partial)
+                    logger.LogWarning("OCR-Nachbearbeitung unvollständig: {Message}", retry.Message);
+            }
+            result.OcrDurationMs = watch.ElapsedMilliseconds;
             result.Pages.AddRange(pages.Select(p => p with { Source = PageTextSource.Ocr }));
             if (ocrResult.OutputPdf is not null && File.Exists(ocrResult.OutputPdf))
             {

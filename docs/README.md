@@ -22,6 +22,7 @@ This documentation is split between existing German operational guides and conci
 
 ## Release and governance
 
+- [OCR-Qualität: Verfahren und Vorher-/Nachher-Beispiele](changes/2026-12-13-ocr-qualitaet.md)
 - [AI disclosure](../AI_DISCLOSURE.md)
 - [Contributing](../CONTRIBUTING.md)
 - [Security policy](../SECURITY.md)

@@ -21,6 +21,12 @@ import { createPdfViewer, highlightTerms } from "./pdfviewer.js";
 const root = $("[data-details]");
 if (root) init(root);
 
+export function hasFragmentedOcrLines(page) {
+  if (page.source !== "Ocr" || !page.text) return false;
+  const lines = page.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return lines.length >= 8 && lines.filter((line) => line.length <= 3).length >= lines.length / 2;
+}
+
 function init(root) {
   const id = root.dataset.id;
   const viewerKind = root.dataset.viewer;
@@ -88,8 +94,6 @@ function init(root) {
       showTab(tabs[(index + tabs.length) % tabs.length].dataset.tab, { focus: true });
     });
   }
-  if (location.hash.length > 1) showTab(location.hash.slice(1));
-
   // ----------------------------------------------------------------------------------------------
   // Text (für Textansicht und Reiter „Text“ – nur einmal laden)
   // ----------------------------------------------------------------------------------------------
@@ -111,7 +115,7 @@ function init(root) {
 
   function renderPages(container, pages, { compact = false, terms = [] } = {}) {
     container.innerHTML = "";
-    if (!pages.length || pages.every((page) => !page.text?.trim())) {
+    if (!pages.length) {
       container.innerHTML = `<div class="alert alert-info"><i class="fa-solid fa-circle-info mt-0.5"></i><div>Für dieses Dokument ist (noch) kein Text vorhanden. Bei gescannten Dokumenten entsteht er durch die Texterkennung (OCR).</div></div>`;
       return;
     }
@@ -120,18 +124,33 @@ function init(root) {
       section.dataset.textPage = page.page;
       section.className = compact ? "rounded-lg border border-slate-200 dark:border-slate-700" : "mx-auto max-w-3xl rounded-lg bg-white shadow-sm dark:bg-slate-900";
       const [qualityLabel, qualityClass] = QUALITY[page.quality] ?? [page.quality, "badge-gray"];
-      const confidence = page.confidence == null ? "" : ` · ${formatNumber(page.confidence > 1 ? page.confidence : page.confidence * 100)} % sicher`;
+      const confidence = page.confidence == null ? "" : ` · OCR-Konfidenz: ${formatNumber(page.confidence)} / 100`;
+      const indexStatus = page.indexed
+        ? page.source === "Ocr" && page.confidence == null ? '<span class="badge badge-yellow">Confidence unbekannt</span>' : ""
+        : '<span class="badge badge-red">nicht indexiert · OCR schwach</span>';
+      const fragmented = compact && hasFragmentedOcrLines(page);
+      const canCompact = compact && page.source === "Ocr" && !!page.text?.trim();
       section.innerHTML = `
-        <header class="flex items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-xs dark:border-slate-800">
+        <header class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-xs dark:border-slate-800">
           <span class="font-semibold">Seite ${formatNumber(page.page)}</span>
           <span class="muted">${escapeHtml(SOURCES[page.source] ?? page.source)}${confidence}</span>
           <span class="badge ${qualityClass}">${escapeHtml(qualityLabel)}</span>
-          <button type="button" class="btn-icon ml-auto size-7 text-xs" title="Text dieser Seite kopieren" aria-label="Text von Seite ${page.page} kopieren"><i class="fa-regular fa-copy"></i></button>
+          ${indexStatus}
+          <button type="button" data-copy-page class="btn-icon ml-auto size-7 text-xs" title="Text dieser Seite kopieren" aria-label="Text von Seite ${page.page} kopieren"><i class="fa-regular fa-copy"></i></button>
         </header>
-        <pre class="max-w-none p-3 font-sans text-sm leading-relaxed break-words whitespace-pre-wrap">${page.text?.trim() ? highlight(page.text, terms) : '<span class="muted">(kein Text auf dieser Seite)</span>'}</pre>`;
-      section.querySelector("button").addEventListener("click", async () => {
+        ${canCompact ? `<div class="px-3 pt-2 text-xs"><button type="button" data-toggle-lines class="text-brand-600 hover:underline" aria-pressed="${fragmented}">${fragmented ? "Zeilenumbrüche anzeigen" : "Kompakt anzeigen"}</button>${fragmented ? '<span class="muted ml-2">Viele kurze OCR-Zeilen erkannt.</span>' : ""}</div>` : ""}
+        <pre class="max-w-none p-3 font-sans text-sm leading-relaxed break-words ${fragmented ? "whitespace-normal" : "whitespace-pre-wrap"}">${page.text?.trim() ? highlight(page.text, terms) : '<span class="muted">(kein Text auf dieser Seite)</span>'}</pre>`;
+      section.querySelector("[data-copy-page]").addEventListener("click", async () => {
         const ok = await copyText(page.text ?? "");
         toast(ok ? `Text von Seite ${page.page} kopiert.` : "Kopieren nicht möglich.", ok ? "success" : "warning", { timeout: 2000 });
+      });
+      section.querySelector("[data-toggle-lines]")?.addEventListener("click", (event) => {
+        const button = event.currentTarget;
+        const isCompact = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(isCompact));
+        button.textContent = isCompact ? "Zeilenumbrüche anzeigen" : "Kompakt anzeigen";
+        section.querySelector("pre").classList.toggle("whitespace-normal", isCompact);
+        section.querySelector("pre").classList.toggle("whitespace-pre-wrap", !isCompact);
       });
       container.append(section);
     }
@@ -412,6 +431,7 @@ function init(root) {
   const REPROCESS = {
     Classify: ["KI-Auswertung wiederholen", "Die KI analysiert das Dokument erneut. Manuell geänderte Felder bleiben erhalten."],
     Ocr: ["OCR wiederholen", "Die Texterkennung läuft erneut, danach folgen KI-Auswertung und Index. Manuell geänderte Felder bleiben erhalten."],
+    OcrReview: ["OCR-Qualität prüfen", "Nur OCR-Seiten mit niedriger oder unbekannter Confidence werden mit Tesseract erneut erkannt und anschließend neu indexiert."],
     Embed: ["Semantik-Index erneuern", "Der Index für die Suche nach Bedeutung wird für dieses Dokument neu berechnet."],
     Thumbnail: ["Vorschaubild erneuern", "Das Vorschaubild wird neu erzeugt."],
     Full: ["Komplett neu verarbeiten", "Text, OCR, KI-Auswertung, Vorschaubild und Index werden neu erstellt. Manuell geänderte Felder bleiben erhalten."],
@@ -422,7 +442,7 @@ function init(root) {
     if (!button) return;
     const scope = button.dataset.reprocess;
     const [title, message] = REPROCESS[scope] ?? ["Neu verarbeiten", ""];
-    if (scope === "Full" || scope === "Ocr") {
+    if (scope === "Full" || scope === "Ocr" || scope === "OcrReview") {
       const ok = await dialogs.confirm({ title, message, confirmLabel: "Starten", icon: "fa-rotate" });
       if (!ok) return;
     }
@@ -534,4 +554,5 @@ function init(root) {
   }
 
   updateDirty();
+  if (location.hash.length > 1) showTab(location.hash.slice(1));
 }

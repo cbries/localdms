@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Dms.Infrastructure.Processing;
 
-public enum ReprocessScope { Full, Ocr, Classify, Embed, Thumbnail }
+public enum ReprocessScope { Full, Ocr, OcrReview, Classify, Embed, Thumbnail }
 
 /// <summary>Manuelle Änderung von Metadaten. Schlüssel sind <see cref="FieldKeys"/>; ein leerer Wert entfernt das Feld.</summary>
 public sealed record DocumentEdit(Dictionary<string, string?> Values, bool RememberRule = false);
@@ -60,6 +60,20 @@ public sealed partial class DocumentCommands(
                 case ReprocessScope.Ocr:
                     requests.Add(new EnqueueRequest(JobType.Extract, document.Id, Priority: JobPriority.Manual, Payload: new JobPayload { Force = true, Reason = "ocr" }));
                     break;
+                case ReprocessScope.OcrReview:
+                {
+                    if (document.Format is not (FileFormat.Pdf or FileFormat.Image)) break;
+                    var pages = await db.Pages.AsNoTracking()
+                        .Where(p => p.DocumentId == document.Id && p.Source == PageTextSource.Ocr
+                                    && (p.OcrConfidence == null || p.OcrConfidence < OcrQualityRules.LowConfidenceThreshold))
+                        .OrderBy(p => p.PageNumber).Select(p => p.PageNumber).ToListAsync(ct);
+                    if (pages.Count > 0)
+                    {
+                        requests.Add(new EnqueueRequest(JobType.Extract, document.Id, Priority: JobPriority.Manual,
+                            Payload: new JobPayload { Force = true, Reason = "ocr-review", Pages = pages, ForceTesseract = true }));
+                    }
+                    break;
+                }
                 case ReprocessScope.Classify:
                     document.AiStatus = AiStatus.Pending;
                     if (document.Status == DocumentStatus.Completed) document.Status = DocumentStatus.Searchable;
@@ -76,9 +90,12 @@ public sealed partial class DocumentCommands(
             }
         }
         await db.SaveChangesAsync(ct);
+        if (requests.Count == 0) return 0;
+        var queuedIds = requests.Select(r => r.DocumentId).ToHashSet();
         await queue.EnqueueManyAsync(requests, ct);
-        foreach (var document in documents) await notifier.DocumentChangedAsync(document.Id, "queued", (int)document.Status, ct);
-        return documents.Count;
+        foreach (var document in documents.Where(d => queuedIds.Contains(d.Id)))
+            await notifier.DocumentChangedAsync(document.Id, "queued", (int)document.Status, ct);
+        return requests.Count;
     }
 
     /// <summary>
@@ -121,16 +138,17 @@ public sealed partial class DocumentCommands(
 
     /// <summary>
     /// Prüft gespeicherte Textebenen mit der aktuellen <see cref="TextQualityAnalyzer"/>-Logik nach. Betroffen sind Dokumente, deren
-    /// Extraktionsschritt älter als <see cref="PipelineVersions.Extract"/> ist. Seiten, die inzwischen als unbrauchbar gelten
+    /// Extraktionsschritt älter als die letzte Änderung der Textqualitätsprüfung ist. Seiten, die inzwischen als unbrauchbar gelten
     /// (z. B. Zeichensalat defekter Schriftkodierungen), lösen eine erzwungene Neuverarbeitung mit OCR aus; alle anderen
     /// Dokumente werden auf die aktuelle Version gestempelt, damit sie nicht erneut geprüft werden. Läuft automatisch im Worker
     /// und auf Wunsch über die Systemeinstellungen; begrenzt auf <paramref name="limit"/> Dokumente pro Durchlauf.
     /// </summary>
     public async Task<TextQualityReview> ReviewTextQualityAsync(CancellationToken ct, int limit = 500)
     {
+        const int textQualityReviewVersion = 2;
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var candidates = await db.Steps.AsNoTracking()
-            .Where(s => s.Step == PipelineStep.Extract && s.Status == StepStatus.Succeeded && s.PipelineVersion < PipelineVersions.Extract
+            .Where(s => s.Step == PipelineStep.Extract && s.Status == StepStatus.Succeeded && s.PipelineVersion < textQualityReviewVersion
                         && s.Document!.DeletedAt == null)
             .OrderBy(s => s.DocumentId)
             .Select(s => s.DocumentId)

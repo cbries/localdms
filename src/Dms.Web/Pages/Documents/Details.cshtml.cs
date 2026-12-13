@@ -34,6 +34,7 @@ public sealed class DetailsModel(IDbContextFactory<DmsDbContext> dbFactory, Sear
     public IReadOnlyList<DocumentStep> Steps { get; private set; } = [];
     public AnalysisView? Analysis { get; private set; }
     public bool WithoutText { get; private set; }
+    public int OcrReviewPageCount { get; private set; }
     public string? TaxReason { get; private set; }
     public bool InboxMode { get; private set; }
     public string InboxFilter { get; private set; } = "all";
@@ -77,6 +78,9 @@ public sealed class DetailsModel(IDbContextFactory<DmsDbContext> dbFactory, Sear
             .ToListAsync(ct);
         History = await db.Versions.AsNoTracking().Where(v => v.DocumentId == id).OrderByDescending(v => v.CreatedAt).Take(50).ToListAsync(ct);
         Steps = await db.Steps.AsNoTracking().Where(s => s.DocumentId == id).OrderBy(s => s.Step).ToListAsync(ct);
+        if (doc.Format is FileFormat.Pdf or FileFormat.Image)
+            OcrReviewPageCount = await db.Pages.AsNoTracking().CountAsync(p => p.DocumentId == id && p.Source == PageTextSource.Ocr
+                && (p.OcrConfidence == null || p.OcrConfidence < OcrQualityRules.LowConfidenceThreshold), ct);
         WithoutText = await InboxQuery.WithoutText(db.Documents.AsNoTracking().Where(d => d.Id == id)).AnyAsync(ct);
 
         var analysis = await db.AiAnalyses.AsNoTracking().Where(a => a.DocumentId == id).OrderByDescending(a => a.CreatedAt).FirstOrDefaultAsync(ct);

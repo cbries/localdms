@@ -20,6 +20,32 @@ public sealed class WebTests(PostgresFixture postgres)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task EmptyOcrPageOffersConfidenceReviewInTheTextTab()
+    {
+        await using var app = await WebApp.StartAsync(postgres);
+        await app.CreateUserAsync("admin", Roles.Admin);
+        var client = await app.SignInAsync("admin");
+        var document = new Document
+        {
+            Sha256 = new string('a', 64),
+            Title = "Scan",
+            Format = FileFormat.Pdf,
+            Status = DocumentStatus.Completed,
+            Pages = [new DocumentPage { PageNumber = 1, Source = PageTextSource.Ocr }],
+        };
+        await using (var db = await app.DbAsync())
+        {
+            db.Documents.Add(document);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var details = WebUtility.HtmlDecode(await client.GetStringAsync($"/Documents/{document.Id}", Ct));
+        Assert.Contains("OCR-Qualität prüfen", details);
+        Assert.Contains("Mit Tesseract erneut erkennen", details);
+        Assert.Contains("data-reprocess=\"OcrReview\"", details);
+    }
+
+    [Fact]
     public async Task InboxIdentifiesOpenDocumentsWithNoExtractedText()
     {
         await using var app = await WebApp.StartAsync(postgres);

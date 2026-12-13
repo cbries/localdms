@@ -945,6 +945,12 @@ namespace Dms.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("document_id");
 
+                    b.Property<bool>("IsIndexed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_indexed");
+
                     b.Property<string>("Language")
                         .HasColumnType("text")
                         .HasColumnName("language");
@@ -965,7 +971,7 @@ namespace Dms.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("tsvector")
                         .HasColumnName("search_vector")
-                        .HasComputedColumnSql("to_tsvector('dms_german'::regconfig, coalesce(\"text\", ''))", true);
+                        .HasComputedColumnSql("to_tsvector('dms_german'::regconfig, CASE WHEN \"is_indexed\" THEN coalesce(\"text\", '') ELSE '' END)", true);
 
                     b.Property<int>("Source")
                         .HasColumnType("integer")

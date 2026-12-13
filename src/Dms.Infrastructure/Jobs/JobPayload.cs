@@ -17,6 +17,10 @@ public sealed class JobPayload
     public bool? Force { get; set; }
     /// <summary>Nur bestimmte Schritte erzwingen (z. B. "ocr").</summary>
     public string? Reason { get; set; }
+    /// <summary>Seitenzahlen für gezielte Nachverarbeitung.</summary>
+    public List<int>? Pages { get; set; }
+    /// <summary>Für gezielte Qualitätsprüfung Tesseract direkt statt OCRmyPDF verwenden.</summary>
+    public bool? ForceTesseract { get; set; }
     /// <summary>Vollständiger Scan (inkl. Erkennung fehlender Dateien) statt nur geänderter Pfade.</summary>
     public bool? FullScan { get; set; }
     /// <summary>Optionale Liste geänderter Pfade aus dem Dateiwächter.</summary>

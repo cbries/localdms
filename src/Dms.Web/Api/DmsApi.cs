@@ -49,7 +49,7 @@ public static partial class DmsApi
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             var pages = await db.Pages.AsNoTracking().Where(p => p.DocumentId == id).OrderBy(p => p.PageNumber)
-                .Select(p => new { page = p.PageNumber, text = p.Text, source = p.Source.ToString(), quality = p.Quality.ToString(), confidence = p.OcrConfidence })
+                .Select(p => new { page = p.PageNumber, text = p.Text, source = p.Source.ToString(), quality = p.Quality.ToString(), confidence = p.OcrConfidence, indexed = p.IsIndexed })
                 .ToListAsync(ct);
             return Results.Ok(pages);
         });

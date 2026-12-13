@@ -366,6 +366,7 @@ public sealed class EmbeddingService(
     public async Task<List<ChunkHit>> SearchChunksAsync(EmbeddingModelInfo model, float[] vector, int limit, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct)
     {
         var hits = new List<ChunkHit>();
+        var chunkingKey = await indexer.CurrentChunkingKeyAsync(ct);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await ConfigureVectorSearchAsync(connection, transaction, limit, ct);
@@ -375,11 +376,12 @@ public sealed class EmbeddingService(
             FROM document_embeddings e
             JOIN document_chunks c ON c.id = e.chunk_id
             JOIN documents d ON d.id = e.document_id AND d.deleted_at IS NULL
-            WHERE e.model_id = {model.Id} {filter}
+            WHERE e.model_id = {model.Id} AND c.chunking_key = @chunkingKey {filter}
             ORDER BY e.embedding::{model.CastType} <=> CAST(@q AS {model.CastType})
             LIMIT @limit
             """, connection, transaction);
         command.Parameters.AddWithValue("q", ToVectorLiteral(vector));
+        command.Parameters.AddWithValue("chunkingKey", chunkingKey);
         command.Parameters.AddWithValue("limit", limit);
         if (filter.Length > 0) command.Parameters.AddWithValue("ids", documentIds!.ToArray());
         await using (var reader = await command.ExecuteReaderAsync(ct))
