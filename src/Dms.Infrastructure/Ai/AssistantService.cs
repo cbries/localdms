@@ -7,6 +7,7 @@ using Dms.Core.Domain;
 using Dms.Core.Search;
 using Dms.Core.Text;
 using Dms.Infrastructure.Data;
+using Dms.Infrastructure.Processing;
 using Dms.Infrastructure.Settings;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -91,7 +92,9 @@ public sealed class AssistantService(
         }
 
         var aiEnabled = settings.Ai.Enabled;
-        var retrieved = await RetrieveAsync(question, scope, aiEnabled && settings.Search.SemanticEnabled, Math.Clamp(settings.Ai.AssistantMaxSources, SettingLimits.AssistantSourcesMin, SettingLimits.AssistantSourcesMax), ct);
+        var retrieved = await RetrieveAsync(question, scope, aiEnabled && settings.Search.SemanticEnabled,
+            Math.Clamp(settings.Ai.AssistantMaxSources, SettingLimits.AssistantSourcesMin, SettingLimits.AssistantSourcesMax),
+            Chunking.From(settings.Search).Key, ct);
         var documents = await LoadDocumentsAsync(retrieved.Select(r => r.DocumentId).Distinct().ToArray(), ct);
         var sources = retrieved.Select((r, i) =>
         {
@@ -217,7 +220,7 @@ public sealed class AssistantService(
     }
 
     /// <summary>Hybride Abschnittssuche: Volltext (ODER-verknüpfte Begriffe mit Präfix) und – falls verfügbar – Vektorsuche, kombiniert per RRF.</summary>
-    private async Task<List<Retrieved>> RetrieveAsync(string question, Guid[]? scope, bool semantic, int maxSources, CancellationToken ct)
+    private async Task<List<Retrieved>> RetrieveAsync(string question, Guid[]? scope, bool semantic, int maxSources, string chunkingKey, CancellationToken ct)
     {
         var scores = new Dictionary<long, (Retrieved Item, double Score)>();
         void Fuse(IEnumerable<Retrieved> list)
@@ -234,7 +237,7 @@ public sealed class AssistantService(
         }
 
         var semanticTask = semantic ? SemanticChunksAsync(question, scope, ct) : Task.FromResult(new List<Retrieved>());
-        Fuse(await LexicalChunksAsync(question, scope, ct));
+        Fuse(await LexicalChunksAsync(question, scope, chunkingKey, ct));
         Fuse(await semanticTask);
 
         var result = new List<Retrieved>();
@@ -274,7 +277,7 @@ public sealed class AssistantService(
     }
 
     /// <summary>Volltextsuche über Abschnitte: Kandidatendokumente per Seiten-/Dokumentindex, dann Ranking der Abschnitte.</summary>
-    private async Task<List<Retrieved>> LexicalChunksAsync(string question, Guid[]? scope, CancellationToken ct)
+    private async Task<List<Retrieved>> LexicalChunksAsync(string question, Guid[]? scope, string chunkingKey, CancellationToken ct)
     {
         var words = SearchQueryParser.SplitWords(question).Select(TsQueryBuilder.Sanitize).Where(w => w.Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToList();
         if (words.Count == 0) return [];
@@ -299,11 +302,12 @@ public sealed class AssistantService(
             SELECT c.id, c.document_id, c.page_from, c.page_to, c.text,
                    ts_rank_cd(to_tsvector('{DmsDbContext.TextSearchConfig}', c.text), q.q, 1) + docs.r * 0.1 AS score
             FROM document_chunks c JOIN docs ON docs.document_id = c.document_id, q
-            WHERE to_tsvector('{DmsDbContext.TextSearchConfig}', c.text) @@ q.q
+            WHERE c.chunking_key = @chunkingKey AND to_tsvector('{DmsDbContext.TextSearchConfig}', c.text) @@ q.q
             ORDER BY score DESC
             LIMIT {ChunkCandidates}
             """, connection);
         command.Parameters.AddWithValue("tsq", tsq);
+        command.Parameters.AddWithValue("chunkingKey", chunkingKey);
         command.Parameters.Add(new NpgsqlParameter("scope", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)scope ?? DBNull.Value });
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))

@@ -23,9 +23,11 @@ public static class TesseractTsv
             int.TryParse(cols[2], out var block);
             int.TryParse(cols[3], out var paragraph);
             int.TryParse(cols[4], out var lineNo);
-            double.TryParse(cols[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var conf);
+            var confidence = double.TryParse(cols[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedConfidence)
+                ? parsedConfidence
+                : -1;
             if (!pages.TryGetValue(page, out var builder)) pages[page] = builder = new PageBuilder();
-            builder.Add(block, paragraph, lineNo, text, conf);
+            builder.Add(block, paragraph, lineNo, text, confidence);
         }
         return pages.Select(p => p.Value.Build(p.Key + pageOffset)).ToList();
     }

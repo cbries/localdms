@@ -116,8 +116,9 @@ public sealed class DmsDbContext(DbContextOptions<DmsDbContext> options)
         {
             e.ToTable("document_pages");
             e.HasIndex(p => new { p.DocumentId, p.PageNumber }).IsUnique();
+            e.Property(p => p.IsIndexed).HasDefaultValue(true);
             e.Property(p => p.SearchVector)
-                .HasComputedColumnSql($"to_tsvector('{TextSearchConfig}'::regconfig, coalesce(\"text\", ''))", stored: true);
+                .HasComputedColumnSql($"to_tsvector('{TextSearchConfig}'::regconfig, CASE WHEN \"is_indexed\" THEN coalesce(\"text\", '') ELSE '' END)", stored: true);
             e.HasIndex(p => p.SearchVector).HasMethod("gin");
             e.HasOne(p => p.Document).WithMany(d => d.Pages).HasForeignKey(p => p.DocumentId).OnDelete(DeleteBehavior.Cascade);
         });

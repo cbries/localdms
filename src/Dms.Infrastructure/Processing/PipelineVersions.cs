@@ -9,9 +9,9 @@ namespace Dms.Infrastructure.Processing;
 public static class PipelineVersions
 {
     public const int Import = 1;
-    /// <summary>2: Zeichensalat aus defekten Schriftkodierungen wird erkannt und per OCR ersetzt (<see cref="Dms.Core.Text.TextQualityAnalyzer"/>).</summary>
-    public const int Extract = 2;
-    public const int Ocr = 1;
+    /// <summary>3: Schwache OCR-Ergebnisse werden bei aktivierter Schräglagenkorrektur erneut erkannt.</summary>
+    public const int Extract = 3;
+    public const int Ocr = 2;
     public const int Index = 1;
     public const int Thumbnail = 1;
     public const int Classify = 1;

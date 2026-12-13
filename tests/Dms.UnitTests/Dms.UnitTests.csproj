@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Dms.Infrastructure/Dms.Infrastructure.csproj" />
     <ProjectReference Include="../../src/Dms.Core/Dms.Core.csproj" />
   </ItemGroup>
   <ItemGroup>

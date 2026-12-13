@@ -198,7 +198,7 @@ Jede Seite wird bewertet ([`TextQualityAnalyzer.cs`](../src/Dms.Core/Text/TextQu
 | `Fair` | Weniger als 200 Buchstaben/Ziffern |
 | `Good` | Sonst |
 
-Bereits importierte Dokumente werden nach einer Änderung dieser Prüflogik automatisch nachbewertet: Die Wartung im Worker prüft alle 10 Minuten in Schüben von 500 Dokumenten, deren Schritt „Textextraktion“ älter als die aktuelle Pipeline-Version ist, die gespeicherte Textebene erneut. Gilt eine Seite nun als `Poor`, wird das Dokument wie bei „Neu verarbeiten → Vollständig“ erneut eingereiht (OCR ersetzt die Textebene, danach Suchindex, KI-Analyse und Embeddings); alle anderen werden nur auf die aktuelle Version gestempelt. Von Hand starten Sie das unter „Einstellungen → System & Wartung → Textqualität prüfen“ ([`DocumentCommands.ReviewTextQualityAsync`](../src/Dms.Infrastructure/Processing/DocumentCommands.cs)).
+Bereits importierte Dokumente werden nach einer Änderung dieser Prüflogik automatisch nachbewertet: Die Wartung im Worker prüft alle 10 Minuten in Schüben von 500 Dokumenten, deren Schritt „Textextraktion“ älter als die letzte Änderung der Textqualitätsprüfung ist, die gespeicherte Textebene erneut. Gilt eine Seite nun als `Poor`, wird das Dokument wie bei „Neu verarbeiten → Vollständig“ erneut eingereiht (OCR ersetzt die Textebene, danach Suchindex, KI-Analyse und Embeddings); alle anderen werden nur auf die aktuelle Version gestempelt. Von Hand starten Sie das unter „Einstellungen → System & Wartung → Textqualität prüfen“ ([`DocumentCommands.ReviewTextQualityAsync`](../src/Dms.Infrastructure/Processing/DocumentCommands.cs)).
 
 ### Wann OCR läuft
 
@@ -235,6 +235,20 @@ Exit-Code 6 bedeutet „Das PDF enthält bereits Text.“ (OCR nicht nötig). Ex
 
 - PDFs: Jede Zielseite wird mit `pdftoppm` in 300 dpi gerastert und mit Tesseract erkannt (`--psm 1` mit OSD, sonst `--psm 3`). Fehlen einzelne Seiten, ist der Status „teilweise“. In diesem Fall entsteht kein durchsuchbares PDF, nur der Text wird übernommen.
 - Bilder: Tesseract erzeugt PDF und TSV. Die Erkennungssicherheit wird aus der TSV-Ausgabe gelesen.
+
+Ist „Schräglage korrigieren“ aktiv, versucht HomeDMS bei leerem oder sehr schwachem OCRmyPDF-Text
+eine erneute Erkennung mit Tesseract, bei PDFs für höchstens fünf solche Seiten je Lauf. Auch direkt
+mit Tesseract erkannte Seiten werden bei schwachem Text oder einer Confidence unter 50 erneut geprüft.
+Dabei wird eine starke Schräglage anhand der Textzeilen geschätzt, das Bild gegebenenfalls gedreht
+und erneut erkannt. Nur ein nach Umfang, Qualität und, soweit vorhanden, Confidence besseres Ergebnis
+ersetzt den bisherigen OCR-Text. Die Nachbearbeitung verwendet lokal Python 3 und Pillow; fehlen diese,
+meldet der Worker dies und versucht eine alternative Tesseract-Seitenanalyse ohne Drehkorrektur.
+Das Original bleibt unverändert. Die OCR-PDF-Kopie kann weiterhin die ursprüngliche OCRmyPDF-Textebene
+enthalten; für Suche und Text-Reiter wird das verbesserte Ergebnis verwendet.
+Bereits verarbeitete Dokumente werden dafür nicht automatisch neu eingereiht; starten Sie die
+OCR-Prüfung bei Bedarf am jeweiligen Dokument.
+
+**OCR-Confidence und Suchindex:** Tesseract liefert eine seitenweise Confidence von 0 bis 100. OCR-Seiten unter 50 bleiben im gespeicherten Text sichtbar, werden aber nicht in Volltextsuche, Kennungen, Suchlexikon oder Embedding-/Assistenten-Chunks aufgenommen. Seiten ohne Confidence-Wert (insbesondere OCRmyPDF-Ergebnisse) bleiben indexiert, werden in der Textansicht aber als „Confidence unbekannt“ markiert. Bei PDF- und Bilddateien können Sie im Text-Reiter oder Dokumentmenü Seiten mit niedriger oder unbekannter Confidence gezielt erneut mit Tesseract erkennen lassen; dadurch wird die Confidence gemessen und der Index anschließend neu aufgebaut. Andere Seiten und vorhandener Text bei einem fehlgeschlagenen oder leeren OCR-Ergebnis bleiben erhalten. Das Original wird dabei nicht verändert. Confidence ist ein technischer Hinweis, keine kalibrierte Wahrscheinlichkeit für die fachliche Richtigkeit.
 
 **Sprachen:** „Sprachen“ (Standard `deu+eng`) wird an `+`, `,` und Leerzeichen getrennt. Verwendet werden nur installierte Sprachpakete; fehlende meldet der Worker als Warnung „OCR-Sprachpakete fehlen“. Ist keine der gewünschten Sprachen installiert, nimmt HomeDMS Englisch (`eng`) bzw. das erste installierte Sprachpaket. Das Worker-Image enthält `deu`, `eng` und `osd` ([`worker.Dockerfile`](../docker/worker.Dockerfile)). Ist Tesseract nicht installiert, endet OCR mit „Tesseract ist nicht installiert – OCR nicht möglich.“
 
@@ -359,7 +373,7 @@ das Joblimit vor dem Ende greifen.
 
 Jeder Verarbeitungsschritt wird je Dokument in der Tabelle `document_steps` protokolliert, mit Status, Dauer, Engine und Pipeline-Version ([`StepTracker.cs`](../src/Dms.Infrastructure/Processing/StepTracker.cs), [`PipelineVersions.cs`](../src/Dms.Infrastructure/Processing/PipelineVersions.cs)). Die Schritte heißen „Import“, „Textextraktion“, „OCR“, „Suchindex“, „Vorschaubild“, „KI-Analyse“ und „Embeddings“; ihr Status lautet „Ausstehend“, „Läuft“, „OK“, „Fehler“ oder „Übersprungen“. Sie sehen sie im Dokumentdetail im Reiter „Verlauf“ unter „Verarbeitungsschritte“.
 
-Ein Schritt gilt als aktuell, wenn er erfolgreich war und mit der aktuellen Pipeline-Version lief (derzeit `2` für „Textextraktion“, sonst `1`). Ein erneut eingereihter Job „Text/OCR“ ohne „Neu verarbeiten“ wiederholt die Extraktion deshalb nicht, sondern plant nur die noch fehlenden Folge-Jobs ein. Veraltete Extraktionen holt die Wartung gezielt nach (siehe „Seitenqualität“).
+Ein Schritt gilt als aktuell, wenn er erfolgreich war und mit der aktuellen Pipeline-Version lief (derzeit `3` für „Textextraktion“, `2` für „OCR“, sonst `1`). Ein erneut eingereihter Job „Text/OCR“ ohne „Neu verarbeiten“ prüft den Suchindex und plant gegebenenfalls nur noch fehlende Folge-Jobs ein. Die Wartung holt Dokumente nach einer Änderung der Textqualitätsprüfung gezielt nach (siehe „Seitenqualität“).
 
 ## Live-Monitoring
 

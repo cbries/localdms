@@ -8,6 +8,7 @@ using Dms.Core.Search;
 using Dms.Core.Text;
 using Dms.Infrastructure.Ai;
 using Dms.Infrastructure.Data;
+using Dms.Infrastructure.Processing;
 using Dms.Infrastructure.Settings;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -119,7 +120,8 @@ public sealed partial class SearchService(NpgsqlDataSource dataSource, SettingsS
             semanticNotice = notice;
             if (embedding is { } q)
             {
-                var semantic = await SemanticMatchesAsync(connection, transaction, q.Model, q.Vector, filter, settings.Search.SemanticMinSimilarity, ct);
+                var semantic = await SemanticMatchesAsync(connection, transaction, q.Model, q.Vector, filter, Chunking.From(settings.Search).Key,
+                    settings.Search.SemanticMinSimilarity, ct);
                 Fuse(candidates, semantic.Select(s => new Ranked(s.Id, s.Similarity)), 0.8, "Bedeutung");
                 foreach (var hit in semantic)
                 {
@@ -248,6 +250,7 @@ public sealed partial class SearchService(NpgsqlDataSource dataSource, SettingsS
             WHERE ((i.kind NOT IN ({(int)IdentifierKind.Amount}, {(int)IdentifierKind.Date}) AND (i.normalized_value = ANY(@exact) OR i.normalized_value LIKE ANY(@like)))
                 OR (i.kind = {(int)IdentifierKind.Amount} AND i.normalized_value = ANY(@amounts))
                 OR (i.kind = {(int)IdentifierKind.Date} AND i.normalized_value = ANY(@dates)))
+              AND EXISTS (SELECT 1 FROM document_pages p WHERE p.document_id = i.document_id AND p.page_number = i.page_number AND p.is_indexed)
               AND {filter.Sql}
             GROUP BY i.document_id
             ORDER BY score DESC, page
@@ -373,7 +376,7 @@ public sealed partial class SearchService(NpgsqlDataSource dataSource, SettingsS
     }
 
     private async Task<List<(Guid Id, double Similarity, int Page, string Text)>> SemanticMatchesAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
-        EmbeddingModelInfo model, float[] vector, SearchFilter filter, double minSimilarity, CancellationToken ct)
+        EmbeddingModelInfo model, float[] vector, SearchFilter filter, string chunkingKey, double minSimilarity, CancellationToken ct)
     {
         const int limit = 120;
         await embeddings.ConfigureVectorSearchAsync(connection, transaction, limit, ct);
@@ -383,12 +386,13 @@ public sealed partial class SearchService(NpgsqlDataSource dataSource, SettingsS
             FROM document_embeddings e
             JOIN document_chunks c ON c.id = e.chunk_id
             JOIN documents d ON d.id = e.document_id
-            WHERE e.model_id = {model.Id} AND {filter.Sql}
+            WHERE e.model_id = {model.Id} AND c.chunking_key = @chunkingKey AND {filter.Sql}
             ORDER BY e.embedding::{model.CastType} <=> CAST(@q AS {model.CastType})
             LIMIT {limit}
             """, connection, transaction))
         {
             command.Parameters.AddWithValue("q", EmbeddingService.ToVectorLiteral(vector));
+            command.Parameters.AddWithValue("chunkingKey", chunkingKey);
             filter.ApplyTo(command);
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct)) chunks.Add((reader.GetGuid(0), reader.GetDouble(1), reader.GetInt32(2), reader.GetString(3)));
@@ -430,6 +434,7 @@ public sealed partial class SearchService(NpgsqlDataSource dataSource, SettingsS
         {
             conditions.Add($"""
                 EXISTS (SELECT 1 FROM document_identifiers i WHERE i.document_id = d.id
+                        AND EXISTS (SELECT 1 FROM document_pages p WHERE p.document_id = i.document_id AND p.page_number = i.page_number AND p.is_indexed)
                         AND ((i.kind NOT IN ({(int)IdentifierKind.Amount}, {(int)IdentifierKind.Date}) AND i.normalized_value = ANY(@exact))
                           OR (i.kind = {(int)IdentifierKind.Amount} AND i.normalized_value = ANY(@amounts))
                           OR (i.kind = {(int)IdentifierKind.Date} AND i.normalized_value = ANY(@dates))))

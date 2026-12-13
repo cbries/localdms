@@ -81,6 +81,17 @@ public class TextQualityTests
     }
 }
 
+public class OcrQualityRulesTests
+{
+    [Theory]
+    [InlineData(PageTextSource.Ocr, 49.9, true)]
+    [InlineData(PageTextSource.Ocr, 50.0, false)]
+    [InlineData(PageTextSource.Ocr, null, false)]
+    [InlineData(PageTextSource.Embedded, 10.0, false)]
+    public void LowConfidenceOcrIsIdentifiedOnlyBelowThreshold(PageTextSource source, double? confidence, bool expected) =>
+        Assert.Equal(expected, OcrQualityRules.IsLowConfidence(source, confidence));
+}
+
 public class TokenEstimatorTests
 {
     [Fact]

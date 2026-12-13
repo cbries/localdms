@@ -420,6 +420,9 @@ Prüfhinweisen; auch sie sind noch nicht bestätigt.
 „Ohne erkannten Text“ zeigt offene Dokumente, deren abgeschlossene Textindexierung keinen Text gefunden hat. Sie sind
 auch in der Liste und im Dokument selbst gekennzeichnet. Prüfen Sie die Vorlage und versuchen Sie gegebenenfalls
 „Weitere Aktionen → OCR wiederholen“. Bereits als geprüft markierte Dokumente erscheinen nicht im Posteingang.
+Im Text-Reiter lassen sich OCR-Seiten kompakt oder mit den erkannten Zeilenumbrüchen anzeigen. Viele sehr kurze
+OCR-Zeilen werden automatisch kompakt dargestellt; die Anzeige ändert weder den gespeicherten Text noch den kopierten
+Text oder den Suchindex. OCR-Fehler werden dadurch nicht korrigiert.
 
 **So prüfen Sie am schnellsten:**
 

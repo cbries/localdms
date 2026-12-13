@@ -136,6 +136,7 @@ public sealed class DocumentPage
     public PageTextSource Source { get; set; }
     public TextQuality Quality { get; set; }
     public double? OcrConfidence { get; set; }
+    public bool IsIndexed { get; set; } = true;
     public int CharCount { get; set; }
     public int WordCount { get; set; }
     public string? Language { get; set; }

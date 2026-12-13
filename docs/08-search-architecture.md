@@ -294,6 +294,12 @@ Schreibweise“ und zeigt „Meinten Sie: gasheizung?“.
 
 **Vorbereitung beim Import.** Details dazu stehen in [Dokumentverarbeitung](06-document-processing.md).
 
+OCR-Seiten mit einer Tesseract-Confidence unter 50 bleiben im Dokumenttext erhalten, werden aber aus Volltext-,
+Kennungs- und Chunk-/Embedding-Index ausgeschlossen. Seiten ohne Confidence-Messung (z. B. aus OCRmyPDF) bleiben
+indexiert und lassen sich im Dokumentdetail mit Tesseract gezielt nachbewerten. Nach einer Änderung der Chunk-Logik
+werden veraltete Abschnitte bei der nächsten Synchronisierung neu aufgebaut; bis dahin berücksichtigt die semantische
+Suche nur Abschnitte mit dem aktuellen Chunking-Schlüssel.
+
 1. **Abschnitte.** Beim Indexieren wird der Text in Abschnitte (Chunks) zerlegt, bevorzugt an Absatz-, Satz- oder
    Wortgrenzen. Jeder Abschnitt kennt seine Seiten (`page_from`, `page_to`). Größe und Überlappung kommen aus den
    Einstellungen (Standard 1200 und 200 Zeichen). Wirksam ist eine Größe von 300–4000 Zeichen und eine Überlappung

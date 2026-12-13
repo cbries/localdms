@@ -15,7 +15,7 @@ namespace Dms.Infrastructure.Processing;
 /// <summary>Chunk-Parameter; der Schlüssel kennzeichnet Chunks, damit eine geänderte Segmentierung erkannt wird.</summary>
 public sealed record Chunking(int Size, int Overlap)
 {
-    public string Key => $"c{Size}-o{Overlap}-v1";
+    public string Key => $"c{Size}-o{Overlap}-v2";
 
     public static Chunking From(SearchSettings search)
     {
@@ -25,7 +25,7 @@ public sealed record Chunking(int Size, int Overlap)
     }
 }
 
-public sealed record IndexStats(int Pages, int Chunks, int Identifiers, int Characters, string? Language, TextQuality Quality);
+public sealed record IndexStats(int Pages, int Chunks, int Identifiers, int Characters, int LowConfidencePages, string? Language, TextQuality Quality);
 
 /// <summary>
 /// Schreibt Seiten, Chunks, Kennungen und Suchlexikon eines Dokuments. Der Volltextindex der Seiten wird von PostgreSQL
@@ -50,12 +50,11 @@ public sealed class DocumentIndexer(NpgsqlDataSource dataSource, SettingsService
         await db.Chunks.Where(c => c.DocumentId == document.Id).ExecuteDeleteAsync(ct);
         await db.Identifiers.Where(i => i.DocumentId == document.Id).ExecuteDeleteAsync(ct);
 
-        var totalChars = 0;
+        var lowConfidencePages = pages.Count(p => OcrQualityRules.IsLowConfidence(p.Source, p.OcrConfidence));
         foreach (var page in pages)
         {
             var text = TextNormalizer.CleanExtractedText(page.Text);
             var quality = TextQualityAnalyzer.Analyze(text);
-            totalChars += text.Length;
             db.Pages.Add(new DocumentPage
             {
                 DocumentId = document.Id,
@@ -64,17 +63,20 @@ public sealed class DocumentIndexer(NpgsqlDataSource dataSource, SettingsService
                 Source = text.Length == 0 && page.Source != PageTextSource.Ocr ? PageTextSource.None : page.Source,
                 Quality = quality.Quality,
                 OcrConfidence = page.OcrConfidence is { } c ? Math.Round(c, 1) : null,
+                IsIndexed = !OcrQualityRules.IsLowConfidence(page.Source, page.OcrConfidence),
                 CharCount = text.Length,
                 WordCount = quality.Words,
                 Language = text.Length >= 200 ? LanguageDetector.Detect(text) : null,
             });
         }
 
-        var pageTexts = pages.Select(p => new PageText(p.PageNumber, TextNormalizer.CleanExtractedText(p.Text))).ToList();
+        var indexablePageTexts = pages.Where(p => !OcrQualityRules.IsLowConfidence(p.Source, p.OcrConfidence))
+            .Select(p => new PageText(p.PageNumber, TextNormalizer.CleanExtractedText(p.Text))).ToList();
+        var totalChars = indexablePageTexts.Sum(p => p.Text.Length);
         var chunking = Chunking.From((await settingsService.GetAsync(ct)).Search);
-        var chunks = AddChunks(db, document.Id, pageTexts, chunking);
+        var chunks = AddChunks(db, document.Id, indexablePageTexts, chunking);
 
-        var identifiers = IdentifierExtractor.Extract(pageTexts)
+        var identifiers = IdentifierExtractor.Extract(indexablePageTexts)
             .GroupBy(i => (i.Kind, i.NormalizedValue)).Select(g => g.First())
             .Take(MaxIdentifiersPerDocument).ToList();
         foreach (var identifier in identifiers)
@@ -89,7 +91,7 @@ public sealed class DocumentIndexer(NpgsqlDataSource dataSource, SettingsService
             });
         }
 
-        var allText = string.Join("\n", pageTexts.Select(p => p.Text));
+        var allText = string.Join("\n", indexablePageTexts.Select(p => p.Text));
         var overall = TextQualityAnalyzer.Analyze(allText.Length > 200_000 ? allText[..200_000] : allText);
         var language = LanguageDetector.Detect(allText.Length > 8000 ? allText[..8000] : allText);
         document.PageCount = Math.Max(document.PageCount, pages.Count == 0 ? 0 : pages.Max(p => p.PageNumber));
@@ -99,7 +101,7 @@ public sealed class DocumentIndexer(NpgsqlDataSource dataSource, SettingsService
 
         await UpdateLexiconAsync(allText, firstIndexing, ct);
         await RefreshSearchVectorAsync(db, document, ct);
-        return new IndexStats(pages.Count, chunks.Count, identifiers.Count, totalChars, language, overall.Quality);
+        return new IndexStats(pages.Count, chunks.Count, identifiers.Count, totalChars, lowConfidencePages, language, overall.Quality);
     }
 
     /// <summary>
@@ -109,7 +111,7 @@ public sealed class DocumentIndexer(NpgsqlDataSource dataSource, SettingsService
     public async Task<int> RechunkAsync(DmsDbContext db, Guid documentId, CancellationToken ct)
     {
         var chunking = Chunking.From((await settingsService.GetAsync(ct)).Search);
-        var pages = await db.Pages.AsNoTracking().Where(p => p.DocumentId == documentId).OrderBy(p => p.PageNumber)
+        var pages = await db.Pages.AsNoTracking().Where(p => p.DocumentId == documentId && p.IsIndexed).OrderBy(p => p.PageNumber)
             .Select(p => new PageText(p.PageNumber, p.Text)).ToListAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Chunks.Where(c => c.DocumentId == documentId).ExecuteDeleteAsync(ct);

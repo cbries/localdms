@@ -82,6 +82,10 @@
                     <div class="absolute right-0 z-30 mt-1 hidden w-64 rounded-lg bg-white py-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700" data-menu-list role="menu">
                         <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Classify"><i class="fa-solid fa-robot w-4"></i>KI-Auswertung wiederholen</button>
                         <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Ocr"><i class="fa-solid fa-eye w-4"></i>OCR wiederholen</button>
+                        @if (Model.OcrReviewPageCount > 0)
+                        {
+                            <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="OcrReview"><i class="fa-solid fa-eye w-4"></i>OCR-Qualität prüfen (@(Model.OcrReviewPageCount == 1 ? "1 Seite" : $"{Model.OcrReviewPageCount} Seiten"))</button>
+                        }
                         <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Embed"><i class="fa-solid fa-diagram-project w-4"></i>Semantik-Index erneuern</button>
                         <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Thumbnail"><i class="fa-solid fa-image w-4"></i>Vorschaubild erneuern</button>
                         <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700" data-reprocess="Full"><i class="fa-solid fa-arrows-rotate w-4"></i>Komplett neu verarbeiten</button>
@@ -400,6 +404,20 @@
 
             <!-- Text -->
             <div class="hidden p-4" data-panel="text" role="tabpanel">
+                @if (Model.OcrReviewPageCount > 0)
+                {
+                    <div class="alert alert-warning mb-4">
+                        <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
+                        <div>
+                            <strong>OCR-Qualität prüfen:</strong> Für @(Model.OcrReviewPageCount == 1 ? "eine Seite" : $"{Model.OcrReviewPageCount} Seiten") ist die Konfidenz niedrig oder unbekannt.
+                            Seiten unter 50 von 100 werden nicht für Suche und Embeddings verwendet.
+                            @if (canEdit)
+                            {
+                                <div class="mt-2"><button type="button" class="btn btn-secondary btn-sm" data-reprocess="OcrReview"><i class="fa-solid fa-eye"></i>Mit Tesseract erneut erkennen</button></div>
+                            }
+                        </div>
+                    </div>
+                }
                 <div class="space-y-4" data-text-pages><p class="muted text-sm"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Wird geladen …</p></div>
             </div>
 

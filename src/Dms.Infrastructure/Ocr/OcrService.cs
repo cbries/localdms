@@ -1,5 +1,6 @@
 using System.Text;
 using Dms.Core.Domain;
+using Dms.Core.Text;
 using Dms.Infrastructure.Extraction;
 using Dms.Infrastructure.Processing;
 using Dms.Infrastructure.Settings;
@@ -33,14 +34,14 @@ public sealed class OcrService(ProcessRunner runner, ToolCatalog toolCatalog, IL
 
     /// <summary>OCR für ein PDF. <paramref name="pagesToOcr"/> leer + <paramref name="forceAll"/> = alle Seiten neu erkennen.</summary>
     public async Task<OcrResult> OcrPdfAsync(string inputPdf, IReadOnlyCollection<int> pagesToOcr, bool anyTargetHasText, int totalPages,
-        DmsSettings settings, string workDir, bool forceAll, CancellationToken ct)
+        DmsSettings settings, string workDir, bool forceAll, CancellationToken ct, bool forceTesseract = false)
     {
         var tools = await toolCatalog.GetAsync(ct);
         var languages = ResolveLanguages(settings.Ocr.Languages, tools);
         if (languages is null)
             return new OcrResult(OcrStatus.Failed, null, [], null, "tesseract", null, "Tesseract ist nicht installiert – OCR nicht möglich.");
 
-        if (tools.OcrMyPdf.Available)
+        if (tools.OcrMyPdf.Available && !forceTesseract)
         {
             var output = Path.Combine(workDir, "ocr.pdf");
             var args = CommonOcrMyPdfArgs(settings, tools, languages, OcrThreads(settings));
@@ -85,14 +86,14 @@ public sealed class OcrService(ProcessRunner runner, ToolCatalog toolCatalog, IL
     }
 
     /// <summary>OCR für Bilddateien: OCRmyPDF (berücksichtigt EXIF-Drehung, Ausrichtung, Schräglage), sonst Tesseract.</summary>
-    public async Task<OcrResult> OcrImageAsync(string inputImage, DmsSettings settings, string workDir, CancellationToken ct)
+    public async Task<OcrResult> OcrImageAsync(string inputImage, DmsSettings settings, string workDir, CancellationToken ct, bool forceTesseract = false)
     {
         var tools = await toolCatalog.GetAsync(ct);
         var languages = ResolveLanguages(settings.Ocr.Languages, tools);
         if (languages is null)
             return new OcrResult(OcrStatus.Failed, null, [], null, "tesseract", null, "Tesseract ist nicht installiert – OCR nicht möglich.");
 
-        if (tools.OcrMyPdf.Available && OcrMyPdfImageExtensions.Contains(Path.GetExtension(inputImage)))
+        if (tools.OcrMyPdf.Available && !forceTesseract && OcrMyPdfImageExtensions.Contains(Path.GetExtension(inputImage)))
         {
             var output = Path.Combine(workDir, "ocr.pdf");
             var args = CommonOcrMyPdfArgs(settings, tools, languages, OcrThreads(settings));
@@ -108,7 +109,7 @@ public sealed class OcrService(ProcessRunner runner, ToolCatalog toolCatalog, IL
             _logger.LogWarning("OCRmyPDF konnte das Bild nicht verarbeiten (Exit-Code {ExitCode}) – Tesseract-Fallback. {Error}", result.ExitCode, LastLines(result.StandardError, 3));
         }
 
-        var outputBase = Path.Combine(workDir, "ocr");
+        var outputBase = Path.Combine(workDir, "tesseract-ocr");
         var tesseractArgs = new List<string> { inputImage, outputBase, "-l", languages, "--psm", tools.HasOsd ? "1" : "3", "pdf", "tsv" };
         var run = await RunTesseractAsync(tesseractArgs, TimeSpan.FromSeconds(Math.Max(settings.Ocr.PageTimeoutSeconds, 30) * 2), settings, ct);
         if (!run.Success || !File.Exists(outputBase + ".tsv"))
@@ -118,6 +119,8 @@ public sealed class OcrService(ProcessRunner runner, ToolCatalog toolCatalog, IL
         var pages = TesseractTsv.Parse(await File.ReadAllTextAsync(outputBase + ".tsv", ct))
             .Select(p => new ExtractedPage(p.PageNumber, p.Text, PageTextSource.Ocr, p.Confidence)).ToList();
         if (pages.Count == 0) pages.Add(new ExtractedPage(1, string.Empty, PageTextSource.Ocr));
+        if (settings.Ocr.Deskew && NeedsRetry(pages[0]))
+            pages[0] = await RetryPageAsync(inputImage, pages[0], languages, workDir, settings, ct);
         var pdf = File.Exists(outputBase + ".pdf") ? outputBase + ".pdf" : null;
         return new OcrResult(OcrStatus.Completed, pdf, pages.Select(p => p.PageNumber).ToList(), pages, "tesseract", tools.Tesseract.Version, null);
     }
@@ -139,21 +142,105 @@ public sealed class OcrService(ProcessRunner runner, ToolCatalog toolCatalog, IL
                 failures++;
                 continue;
             }
+            if (ExceedsImageLimit(prefix + ".png", settings))
+            {
+                _logger.LogWarning("OCR-Seite {Page} überschreitet das eingestellte Größenlimit.", page);
+                failures++;
+                continue;
+            }
             var run = await RunTesseractAsync([prefix + ".png", "stdout", "-l", languages, "--psm", tools.HasOsd ? "1" : "3", "tsv"],
                 TimeSpan.FromSeconds(Math.Max(settings.Ocr.PageTimeoutSeconds, 30)), settings, ct);
-            File.Delete(prefix + ".png");
             if (!run.Success)
             {
                 failures++;
                 continue;
             }
             var parsed = TesseractTsv.Parse(run.StandardOutput).FirstOrDefault();
-            results.Add(new ExtractedPage(page, parsed?.Text ?? string.Empty, PageTextSource.Ocr, parsed?.Confidence));
+            var extracted = new ExtractedPage(page, parsed?.Text ?? string.Empty, PageTextSource.Ocr, parsed?.Confidence);
+            if (settings.Ocr.Deskew && NeedsRetry(extracted))
+                extracted = await RetryPageAsync(prefix + ".png", extracted, languages, workDir, settings, ct);
+            results.Add(extracted);
+            File.Delete(prefix + ".png");
         }
         var status = failures == 0 ? OcrStatus.Completed : results.Count > 0 ? OcrStatus.Partial : OcrStatus.Failed;
         var message = failures > 0 ? $"{failures} von {pages.Count} Seiten konnten nicht erkannt werden." : null;
         return new OcrResult(status, null, results.Select(r => r.PageNumber).ToList(), results, "tesseract", tools.Tesseract.Version, message);
     }
+
+    internal static bool NeedsRetry(ExtractedPage page) =>
+        TextQualityAnalyzer.Analyze(page.Text).Quality <= TextQuality.Poor || page.OcrConfidence is < 50;
+
+    internal static bool IsBetterRetry(ExtractedPage candidate, ExtractedPage current)
+    {
+        var a = TextQualityAnalyzer.Analyze(candidate.Text);
+        var b = TextQualityAnalyzer.Analyze(current.Text);
+        if (a.Quality < b.Quality || a.AlphaNumeric == 0) return false;
+        if (b.AlphaNumeric > 0 && (current.OcrConfidence is null or >= 50) && candidate.OcrConfidence is < 50) return false;
+        if (a.Quality > b.Quality) return true;
+        if (candidate.OcrConfidence is { } ac && current.OcrConfidence is { } bc)
+            return (a.AlphaNumeric > b.AlphaNumeric * 1.2 && ac >= bc - 5)
+                   || (a.AlphaNumeric >= b.AlphaNumeric * 0.8 && ac >= bc + 10);
+        return a.AlphaNumeric > b.AlphaNumeric * 1.2;
+    }
+
+    private async Task<ExtractedPage> RetryPageAsync(string image, ExtractedPage current, string languages, string workDir,
+        DmsSettings settings, CancellationToken ct)
+    {
+        if (ExceedsImageLimit(image, settings))
+        {
+            _logger.LogWarning("OCR-Nachbearbeitung überschreitet das eingestellte Größenlimit.");
+            return current;
+        }
+        var script = Path.Combine(workDir, "deskew.py");
+        var corrected = Path.Combine(workDir, $"deskew-{current.PageNumber:D5}.png");
+        File.Delete(corrected);
+        await using (var resource = typeof(OcrService).Assembly.GetManifestResourceStream("Dms.Infrastructure.Ocr.Deskew.py")
+            ?? throw new InvalidOperationException("Das Skript zur OCR-Schräglagenkorrektur fehlt."))
+        await using (var output = File.Create(script))
+            await resource.CopyToAsync(output, ct);
+
+        try
+        {
+            var deskew = await runner.RunAsync("python3",
+                [script, image, corrected, settings.Ocr.SkipBigMegapixels.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                TimeSpan.FromSeconds(Math.Max(settings.Ocr.PageTimeoutSeconds, 30)), ct, workDir);
+            if (!deskew.Success)
+            {
+                _logger.LogWarning("OCR-Schräglagenkorrektur fehlgeschlagen: {Error}", LastLines(deskew.StandardError, 2));
+                File.Delete(corrected);
+                if (deskew.ExitCode == 2) return current;
+            }
+            else
+                _logger.LogInformation("OCR-Schräglagenkorrektur: {Message}", deskew.StandardOutput.Trim());
+        }
+        catch (ToolNotAvailableException ex)
+        {
+            _logger.LogWarning("{Message} OCR wird ohne Schräglagenkorrektur wiederholt.", ex.Message);
+        }
+
+        var retryImage = File.Exists(corrected) ? corrected : image;
+        var modes = retryImage == corrected ? new[] { "3", "11" } : ["11"];
+        foreach (var mode in modes)
+        {
+            var retry = await RunTesseractAsync([retryImage, "stdout", "-l", languages, "--psm", mode, "tsv"],
+                TimeSpan.FromSeconds(Math.Max(settings.Ocr.PageTimeoutSeconds, 30)), settings, ct);
+            if (!retry.Success)
+            {
+                _logger.LogWarning("Wiederholte OCR fehlgeschlagen: {Error}", LastLines(retry.StandardError, 2));
+                continue;
+            }
+            var parsed = TesseractTsv.Parse(retry.StandardOutput).FirstOrDefault();
+            var candidate = new ExtractedPage(current.PageNumber, parsed?.Text ?? string.Empty, PageTextSource.Ocr, parsed?.Confidence);
+            if (IsBetterRetry(candidate, current)) current = candidate;
+            if (!NeedsRetry(current)) break;
+        }
+        if (File.Exists(corrected)) File.Delete(corrected);
+        return current;
+    }
+
+    private static bool ExceedsImageLimit(string image, DmsSettings settings) =>
+        settings.Ocr.SkipBigMegapixels > 0 && ImageInfo.TryGetSize(image) is { } size
+        && (long)size.Width * size.Height > (long)settings.Ocr.SkipBigMegapixels * 1_000_000;
 
     private List<string> CommonOcrMyPdfArgs(DmsSettings settings, ToolSet tools, string languages, int threads)
     {

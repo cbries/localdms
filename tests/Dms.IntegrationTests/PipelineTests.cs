@@ -1,12 +1,14 @@
 using Dms.Core.Domain;
 using Dms.Infrastructure.Ai;
 using Dms.Infrastructure.Data;
+using Dms.Infrastructure.Extraction;
 using Dms.Infrastructure.Jobs;
 using Dms.Infrastructure.Processing;
 using Dms.Infrastructure.Search;
 using Dms.Infrastructure.Storage;
 using Dms.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using UglyToad.PdfPig.Writer;
 
 namespace Dms.IntegrationTests;
 
@@ -59,6 +61,86 @@ public sealed class PipelineTests(PostgresFixture postgres)
             i => i.Kind == IdentifierKind.Iban && i.NormalizedValue == "DE89370400440532013000");
         Assert.True(await host.ScalarAsync<long>("SELECT count(*) FROM document_embeddings WHERE document_id = @id", ("id", document.Id)) > 0);
         Assert.True(File.Exists(host.Get<FileStore>().Resolve(document.StoragePath!)));
+    }
+
+    [Fact]
+    public async Task LowConfidenceOcrPagesStayVisibleButAreExcludedFromSearchAndEmbeddings()
+    {
+        await using var host = await TestHost.StartAsync(postgres);
+        var id = await host.ImportAndProcessAsync("Archiv.txt", SampleDocuments.Invoice);
+
+        await using (var db = await host.DbAsync())
+        {
+            var document = await db.Documents.SingleAsync(d => d.Id == id, Ct);
+            await host.Get<DocumentIndexer>().IndexAsync(db, document,
+            [
+                new ExtractedPage(1, "traubenfeder einzigartiger Scantext", PageTextSource.Ocr, 49.9),
+                new ExtractedPage(2, "sonnenfalke hochwertiger Scantext", PageTextSource.Ocr, 50),
+                new ExtractedPage(3, "wasserfeder unbewerteter OCRtext", PageTextSource.Ocr),
+            ], Ct);
+            document.Format = FileFormat.Pdf;
+            await db.SaveChangesAsync(Ct);
+            Assert.Equal(1, await host.Get<DocumentCommands>().ReprocessAsync([id], ReprocessScope.OcrReview, Ct));
+        }
+
+        await using (var db = await host.DbAsync())
+        {
+            var pages = await db.Pages.AsNoTracking().Where(p => p.DocumentId == id).OrderBy(p => p.PageNumber).ToListAsync(Ct);
+            Assert.Equal([false, true, true], pages.Select(p => p.IsIndexed));
+            Assert.Contains("traubenfeder", pages[0].Text);
+            var chunks = await db.Chunks.AsNoTracking().Where(c => c.DocumentId == id).Select(c => c.Text).ToListAsync(Ct);
+            Assert.DoesNotContain(chunks, text => text.Contains("traubenfeder", StringComparison.Ordinal));
+            Assert.Contains(chunks, text => text.Contains("sonnenfalke", StringComparison.Ordinal));
+            Assert.Contains(chunks, text => text.Contains("wasserfeder", StringComparison.Ordinal));
+
+            var job = await db.Jobs.AsNoTracking().Where(j => j.DocumentId == id && j.Type == JobType.Extract)
+                .OrderByDescending(j => j.CreatedAt).FirstOrDefaultAsync(Ct);
+            Assert.NotNull(job);
+            var payload = JobPayload.Parse(job.Payload);
+            Assert.Equal([1, 3], payload.Pages);
+            Assert.Equal(true, payload.ForceTesseract);
+        }
+
+        var lowConfidenceSearch = await host.Get<SearchService>().SearchAsync(new SearchRequest { Query = "traubenfeder" }, Ct);
+        Assert.DoesNotContain(lowConfidenceSearch.Hits, hit => hit.Id == id);
+        var indexedSearch = await host.Get<SearchService>().SearchAsync(new SearchRequest { Query = "sonnenfalke" }, Ct);
+        Assert.Contains(indexedSearch.Hits, hit => hit.Id == id);
+    }
+
+    [Fact]
+    public async Task TargetedOcrReviewPreservesExistingPagesWhenOcrIsDisabled()
+    {
+        await using var host = await TestHost.StartAsync(postgres, s =>
+        {
+            s.Ocr.Enabled = false;
+            s.Ai.Enabled = false;
+        });
+        var pdf = new PdfDocumentBuilder();
+        pdf.AddPage(595, 842);
+        pdf.AddPage(595, 842);
+        var temp = Path.Combine(host.DataRoot, "temp", "ocr-review.pdf");
+        await File.WriteAllBytesAsync(temp, pdf.Build(), Ct);
+        var upload = await host.Get<DocumentImporter>().ImportUploadAsync(temp, "ocr-review.pdf", null, Ct);
+        var id = upload.DocumentId!.Value;
+        await host.DrainAsync();
+        await using (var db = await host.DbAsync())
+        {
+            var document = await db.Documents.SingleAsync(d => d.Id == id, Ct);
+            await host.Get<DocumentIndexer>().IndexAsync(db, document,
+            [
+                new ExtractedPage(1, "Vorhandener Text", PageTextSource.Ocr, 40),
+                new ExtractedPage(2, "Unveränderte Seite", PageTextSource.Ocr, 90),
+            ], Ct);
+        }
+
+        Assert.Equal(1, await host.Get<DocumentCommands>().ReprocessAsync([id], ReprocessScope.OcrReview, Ct));
+        Assert.Contains((JobType.Extract, JobOutcome.Succeeded), await host.DrainAsync());
+
+        await using var after = await host.DbAsync();
+        var pages = await after.Pages.AsNoTracking().Where(p => p.DocumentId == id).OrderBy(p => p.PageNumber).ToListAsync(Ct);
+        Assert.Equal(["Vorhandener Text", "Unveränderte Seite"], pages.Select(p => p.Text));
+        Assert.Equal([40.0, 90.0], pages.Select(p => p.OcrConfidence));
+        Assert.Equal([false, true], pages.Select(p => p.IsIndexed));
     }
 
     [Fact]
